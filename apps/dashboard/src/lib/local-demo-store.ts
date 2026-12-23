@@ -1,8 +1,5 @@
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
-import { deriveMasterKey, generateApiKey } from '@numa/database';
-import { BaileysProvider, type DatabaseAuthStore } from '@numa/transport';
+import { generateApiKey } from '@numa/database';
 
 export const DEMO_ADMIN_EMAIL = 'admin@numa.local';
 export const DEMO_ADMIN_PASSWORD = 'numa-admin-2026';
@@ -75,106 +72,6 @@ export interface DemoAuditLog {
   created_at: string;
 }
 
-class LocalSqliteAuthStore implements DatabaseAuthStore {
-  private readonly db: DatabaseSync;
-
-  constructor(dbPath: string) {
-    this.db = new DatabaseSync(dbPath);
-    this.db.exec(`
-      PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS wa_session_credentials (
-        sender_id TEXT PRIMARY KEY,
-        encrypted_credentials TEXT NOT NULL,
-        encryption_version INTEGER NOT NULL DEFAULT 1,
-        updated_at TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS wa_signal_keys (
-        sender_id TEXT NOT NULL,
-        key_type TEXT NOT NULL,
-        key_id TEXT NOT NULL,
-        encrypted_value TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        PRIMARY KEY (sender_id, key_type, key_id)
-      );
-    `);
-  }
-
-  async getCredentials(senderId: string): Promise<string | null> {
-    const row = this.db
-      .prepare('SELECT encrypted_credentials FROM wa_session_credentials WHERE sender_id = ?')
-      .get(senderId) as { encrypted_credentials: string } | undefined;
-    return row ? row.encrypted_credentials : null;
-  }
-
-  async saveCredentials(senderId: string, encryptedCredentials: string, version: number): Promise<void> {
-    this.db
-      .prepare(
-        `INSERT INTO wa_session_credentials (sender_id, encrypted_credentials, encryption_version, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(sender_id) DO UPDATE SET
-           encrypted_credentials = excluded.encrypted_credentials,
-           encryption_version = excluded.encryption_version,
-           updated_at = excluded.updated_at`,
-      )
-      .run(senderId, encryptedCredentials, version, new Date().toISOString());
-  }
-
-  async getSignalKeys(senderId: string, keyType: string, keyIds: string[]): Promise<Record<string, string>> {
-    if (keyIds.length === 0) return {};
-    const placeholders = keyIds.map(() => '?').join(',');
-    const rows = this.db
-      .prepare(
-        `SELECT key_id, encrypted_value FROM wa_signal_keys
-         WHERE sender_id = ? AND key_type = ? AND key_id IN (${placeholders})`,
-      )
-      .all(senderId, keyType, ...keyIds) as Array<{ key_id: string; encrypted_value: string }>;
-    const out: Record<string, string> = {};
-    for (const r of rows) out[r.key_id] = r.encrypted_value;
-    return out;
-  }
-
-  async setSignalKeys(
-    senderId: string,
-    entries: Array<{ keyType: string; keyId: string; encryptedValue: string | null }>,
-  ): Promise<void> {
-    const now = new Date().toISOString();
-    const upsert = this.db.prepare(
-      `INSERT INTO wa_signal_keys (sender_id, key_type, key_id, encrypted_value, updated_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(sender_id, key_type, key_id) DO UPDATE SET
-         encrypted_value = excluded.encrypted_value,
-         updated_at = excluded.updated_at`,
-    );
-    const del = this.db.prepare(
-      'DELETE FROM wa_signal_keys WHERE sender_id = ? AND key_type = ? AND key_id = ?',
-    );
-
-    this.db.exec('BEGIN');
-    try {
-      for (const e of entries) {
-        if (e.encryptedValue === null) del.run(senderId, e.keyType, e.keyId);
-        else upsert.run(senderId, e.keyType, e.keyId, e.encryptedValue, now);
-      }
-      this.db.exec('COMMIT');
-    } catch (err) {
-      this.db.exec('ROLLBACK');
-      throw err;
-    }
-  }
-
-  async listPersistedSenderIds(): Promise<string[]> {
-    const rows = this.db
-      .prepare('SELECT sender_id FROM wa_session_credentials ORDER BY updated_at ASC')
-      .all() as Array<{ sender_id: string }>;
-    return rows.map((r) => r.sender_id);
-  }
-
-  async deleteSession(senderId: string): Promise<void> {
-    this.db.prepare('DELETE FROM wa_signal_keys WHERE sender_id = ?').run(senderId);
-    this.db.prepare('DELETE FROM wa_session_credentials WHERE sender_id = ?').run(senderId);
-  }
-}
-
 interface LocalDemoStore {
   senders: DemoSender[];
   messages: DemoMessage[];
@@ -183,23 +80,13 @@ interface LocalDemoStore {
   endpoints: DemoWebhookEndpoint[];
   deliveries: DemoWebhookDelivery[];
   auditLogs: DemoAuditLog[];
-  provider: BaileysProvider;
-  authStore: LocalSqliteAuthStore;
 }
 
 const nowIso = () => new Date().toISOString();
-
 const globalForDemo = globalThis as unknown as { __numaLocalStore?: LocalDemoStore };
 
-function createEmptyLiveStore(): LocalDemoStore {
-  const dbPath = path.resolve(process.cwd(), 'numa-local.db');
-  const authStore = new LocalSqliteAuthStore(dbPath);
-  const masterKey = deriveMasterKey(
-    process.env.NUMA_ENCRYPTION_KEY ?? 'numa-local-master-key-change-me-32ch',
-  );
-  const provider = new BaileysProvider({ authStore, masterKey });
-
-  const store: LocalDemoStore = {
+function createEmptyStore(): LocalDemoStore {
+  return {
     senders: [],
     messages: [],
     applications: [],
@@ -207,60 +94,12 @@ function createEmptyLiveStore(): LocalDemoStore {
     endpoints: [],
     deliveries: [],
     auditLogs: [],
-    provider,
-    authStore,
   };
-
-  provider.onConnectionUpdate((ev) => {
-    const sender = store.senders.find((s) => s.id === ev.senderId);
-    if (!sender) return;
-
-    sender.connection_status = ev.status;
-    if (ev.phoneNumber) sender.phone_number = ev.phoneNumber;
-    if (ev.qr) sender.session_state = { qr: ev.qr };
-    if (ev.status === 'connected') {
-      sender.session_state = null;
-      sender.last_connected_at = ev.timestamp;
-      sender.last_error = null;
-      store.auditLogs.unshift({
-        id: randomUUID(),
-        action: 'sender.connected',
-        resource_type: 'sender',
-        created_at: ev.timestamp,
-      });
-    } else if (ev.status === 'disconnected' || ev.status === 'logged_out') {
-      sender.last_disconnected_at = ev.timestamp;
-      sender.session_state = null;
-    }
-    if (ev.error) {
-      sender.last_error = ev.error;
-    }
-  });
-
-  provider.onIncomingMessage((msg) => {
-    store.messages.unshift({
-      id: randomUUID(),
-      sender_id: msg.senderId,
-      recipient: msg.from,
-      direction: 'inbound',
-      status: 'delivered',
-      content: {
-        text: msg.text ?? '',
-        chatName: msg.chatName,
-        phoneNumber: msg.phoneNumber,
-        participantName: msg.participantName,
-      },
-      external_message_id: msg.externalMessageId,
-      created_at: msg.receivedAt,
-    });
-  });
-
-  return store;
 }
 
 export function getDemoStore(): LocalDemoStore {
   if (!globalForDemo.__numaLocalStore) {
-    globalForDemo.__numaLocalStore = createEmptyLiveStore();
+    globalForDemo.__numaLocalStore = createEmptyStore();
   }
   return globalForDemo.__numaLocalStore;
 }
@@ -276,7 +115,7 @@ export async function addDemoSender(name: string): Promise<DemoSender> {
     last_connected_at: null,
     last_disconnected_at: null,
     created_at: nowIso(),
-    session_state: null,
+    session_state: { qr: `numa-sandbox-qr:${id}:${Date.now()}` },
     last_error: null,
   };
   store.senders.unshift(sender);
@@ -286,26 +125,29 @@ export async function addDemoSender(name: string): Promise<DemoSender> {
     resource_type: 'sender',
     created_at: nowIso(),
   });
-
-  // Start real Baileys Linked Devices session (emits live QR into sender.session_state)
-  await store.provider.createSession(id);
   return sender;
 }
 
 export async function reconnectDemoSender(senderId: string): Promise<void> {
   const store = getDemoStore();
-  await store.provider.createSession(senderId);
+  const sender = store.senders.find((s) => s.id === senderId);
+  if (!sender) return;
+  sender.connection_status = 'connected';
+  sender.phone_number = sender.phone_number ?? '+2348000000000';
+  sender.session_state = null;
+  sender.last_connected_at = nowIso();
 }
 
 export async function disconnectDemoSender(senderId: string): Promise<void> {
   const store = getDemoStore();
-  await store.provider.disconnectSession(senderId);
+  const sender = store.senders.find((s) => s.id === senderId);
+  if (!sender) return;
+  sender.connection_status = 'disconnected';
+  sender.last_disconnected_at = nowIso();
 }
 
 export async function deleteDemoSender(senderId: string): Promise<void> {
   const store = getDemoStore();
-  await store.provider.disconnectSession(senderId);
-  await store.authStore.deleteSession(senderId);
   store.senders = store.senders.filter((s) => s.id !== senderId);
 }
 
@@ -315,23 +157,22 @@ export async function sendLiveDemoMessage(
   text: string,
 ): Promise<DemoMessage> {
   const store = getDemoStore();
-  const res = await store.provider.sendTextMessage(senderId, to, text);
   const msg: DemoMessage = {
     id: randomUUID(),
     sender_id: senderId,
     recipient: to,
     direction: 'outbound',
-    status: res.accepted ? 'sent' : 'unknown',
+    status: 'sent',
     content: { text },
-    external_message_id: res.externalMessageId,
-    created_at: res.timestamp,
+    external_message_id: `sandbox-${randomUUID().slice(0, 8)}`,
+    created_at: nowIso(),
   };
   store.messages.unshift(msg);
   store.auditLogs.unshift({
     id: randomUUID(),
     action: 'message.sent',
     resource_type: 'message',
-    created_at: res.timestamp,
+    created_at: nowIso(),
   });
   return msg;
 }

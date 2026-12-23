@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "pnpm -C ../.. --filter @numa/shared --filter @numa/validation --filter @numa/database --filter @numa/transport build && next build",
+    "build": "pnpm -C ../.. --filter @numa/shared --filter @numa/validation --filter @numa/database build && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/api.test.ts"
@@ -12,7 +12,6 @@
   "dependencies": {
     "@numa/database": "workspace:*",
     "@numa/shared": "workspace:*",
-    "@numa/transport": "workspace:*",
     "@numa/validation": "workspace:*",
     "@supabase/supabase-js": "^2.49.1",
     "gsap": "^3.15.1",
