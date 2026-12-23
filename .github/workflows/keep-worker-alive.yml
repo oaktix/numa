@@ -1,0 +1,27 @@
+name: Keep Numa Worker Alive
+
+on:
+  schedule:
+    # Ping every 8 minutes so even with GitHub cron jitter it hits before Render's 15-minute idle sleep
+    - cron: '*/8 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping Render Worker /healthz
+        env:
+          WORKER_URL: ${{ secrets.NUMA_WORKER_URL || vars.NUMA_WORKER_URL }}
+        run: |
+          if [ -z "$WORKER_URL" ]; then
+            echo "NUMA_WORKER_URL is not set in GitHub Actions Secrets or Variables. Skipping ping."
+            exit 0
+          fi
+          TARGET="${WORKER_URL%/}/healthz"
+          echo "Pinging $TARGET ..."
+          STATUS=$(curl -sS -o /tmp/healthz.json -w "%{http_code}" --max-time 25 "$TARGET")
+          echo "HTTP Status: $STATUS"
+          cat /tmp/healthz.json || true
+          test "$STATUS" = "200"
