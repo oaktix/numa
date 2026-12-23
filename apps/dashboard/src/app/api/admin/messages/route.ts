@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@numa/database';
 import { requireAdminUser } from '@/lib/admin-auth';
 import { wakeWorkerBestEffort } from '@/lib/api-auth';
-import { getDemoStore, isLocalDemoMode, sendLiveDemoMessage } from '@/lib/local-demo-store';
+import { isLocalDemoMode } from '@/lib/demo-mode';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const E164_REGEX = /^\+?[1-9]\d{6,14}$/;
@@ -13,6 +13,7 @@ export async function GET(request: Request) {
     await requireAdminUser(request);
 
     if (isLocalDemoMode()) {
+      const { getDemoStore } = await import('@/lib/local-demo-store');
       return NextResponse.json({ messages: getDemoStore().messages });
     }
 
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
     }
 
     if (isLocalDemoMode()) {
+      const { sendLiveDemoMessage } = await import('@/lib/local-demo-store');
       const msg = await sendLiveDemoMessage(senderId, to, text);
       return NextResponse.json({ success: true, message: msg }, { status: 201 });
     }

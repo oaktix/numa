@@ -33,7 +33,8 @@ export default function OverviewPage() {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
-        setError(`Failed to load overview (HTTP ${res.status}).`);
+        const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(errJson?.error ?? `Failed to load overview (HTTP ${res.status}).`);
         return;
       }
       setData((await res.json()) as OverviewData);

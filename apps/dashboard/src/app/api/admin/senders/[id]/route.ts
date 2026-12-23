@@ -1,13 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient, writeAuditLog } from '@numa/database';
 import { callWorkerInternal, requireAdminUser } from '@/lib/admin-auth';
-import {
-  deleteDemoSender,
-  disconnectDemoSender,
-  getDemoStore,
-  isLocalDemoMode,
-  reconnectDemoSender,
-} from '@/lib/local-demo-store';
+import { isLocalDemoMode } from '@/lib/demo-mode';
 
 export async function PATCH(
   request: Request,
@@ -19,6 +13,11 @@ export async function PATCH(
     const body = (await request.json()) as { action?: string; name?: string };
 
     if (isLocalDemoMode()) {
+      const {
+        disconnectDemoSender,
+        getDemoStore,
+        reconnectDemoSender,
+      } = await import('@/lib/local-demo-store');
       const store = getDemoStore();
       const sender = store.senders.find((s) => s.id === id);
       if (!sender) return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -74,6 +73,7 @@ export async function DELETE(
     const { id } = await context.params;
 
     if (isLocalDemoMode()) {
+      const { deleteDemoSender } = await import('@/lib/local-demo-store');
       await deleteDemoSender(id);
       return NextResponse.json({ ok: true });
     }

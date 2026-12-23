@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient, generateApiKey, writeAuditLog } from '@numa/database';
 import { requireAdminUser } from '@/lib/admin-auth';
-import { addDemoApiKey, getDemoStore, isLocalDemoMode } from '@/lib/local-demo-store';
+import { isLocalDemoMode } from '@/lib/demo-mode';
 
 export async function GET(request: Request) {
   try {
     await requireAdminUser(request);
 
     if (isLocalDemoMode()) {
+      const { getDemoStore } = await import('@/lib/local-demo-store');
       const store = getDemoStore();
       return NextResponse.json({ applications: store.applications, apiKeys: store.apiKeys });
     }
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
     }
 
     if (isLocalDemoMode()) {
+      const { addDemoApiKey } = await import('@/lib/local-demo-store');
       const created = addDemoApiKey(body.application_name.trim(), body.sender_ids ?? []);
       return NextResponse.json(created, { status: 201 });
     }
@@ -85,6 +87,7 @@ export async function DELETE(request: Request) {
     if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
 
     if (isLocalDemoMode()) {
+      const { getDemoStore } = await import('@/lib/local-demo-store');
       const store = getDemoStore();
       const key = store.apiKeys.find((k) => k.id === id);
       if (key) key.revoked_at = new Date().toISOString();

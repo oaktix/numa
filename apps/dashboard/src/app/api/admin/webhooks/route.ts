@@ -8,13 +8,14 @@ import {
 } from '@numa/database';
 import { createWebhookEndpointSchema } from '@numa/validation';
 import { requireAdminUser } from '@/lib/admin-auth';
-import { getDemoStore, isLocalDemoMode } from '@/lib/local-demo-store';
+import { isLocalDemoMode } from '@/lib/demo-mode';
 
 export async function GET(request: Request) {
   try {
     await requireAdminUser(request);
 
     if (isLocalDemoMode()) {
+      const { getDemoStore } = await import('@/lib/local-demo-store');
       const store = getDemoStore();
       return NextResponse.json({
         applications: store.applications,
@@ -52,6 +53,7 @@ export async function POST(request: Request) {
     };
 
     if (isLocalDemoMode()) {
+      const { getDemoStore } = await import('@/lib/local-demo-store');
       const store = getDemoStore();
       if (body.action === 'retry' && body.delivery_id) {
         const del = store.deliveries.find((d) => d.id === body.delivery_id);

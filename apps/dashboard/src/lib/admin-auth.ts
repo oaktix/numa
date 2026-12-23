@@ -1,5 +1,5 @@
 import { createSupabaseAdminClient } from '@numa/database';
-import { DEMO_ADMIN_EMAIL, DEMO_ADMIN_TOKEN, isLocalDemoMode } from './local-demo-store';
+import { DEMO_ADMIN_EMAIL, DEMO_ADMIN_TOKEN, isLocalDemoMode } from './demo-mode';
 
 export async function requireAdminUser(request: Request): Promise<{ id: string; email: string }> {
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim();

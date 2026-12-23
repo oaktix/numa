@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@numa/database';
 import { callWorkerInternal, requireAdminUser } from '@/lib/admin-auth';
-import { getDemoStore, isLocalDemoMode } from '@/lib/local-demo-store';
+import { isLocalDemoMode } from '@/lib/demo-mode';
 
 export async function GET(request: Request) {
   try {
     await requireAdminUser(request);
 
     if (isLocalDemoMode()) {
+      const { getDemoStore } = await import('@/lib/local-demo-store');
       const store = getDemoStore();
       return NextResponse.json({
         senders: store.senders.map((s) => ({ id: s.id, connection_status: s.connection_status })),

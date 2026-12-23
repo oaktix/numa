@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient, generateApiKey, writeAuditLog } from '@numa/database';
 import { createSenderSchema } from '@numa/validation';
 import { callWorkerInternal, requireAdminUser } from '@/lib/admin-auth';
-import { addDemoApiKey, addDemoSender, getDemoStore, isLocalDemoMode } from '@/lib/local-demo-store';
+import { isLocalDemoMode } from '@/lib/demo-mode';
 
 export async function GET(request: Request) {
   try {
     await requireAdminUser(request);
 
     if (isLocalDemoMode()) {
+      const { getDemoStore } = await import('@/lib/local-demo-store');
       return NextResponse.json({ senders: getDemoStore().senders });
     }
 
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
     }
 
     if (isLocalDemoMode()) {
+      const { addDemoApiKey, addDemoSender } = await import('@/lib/local-demo-store');
       const sender = await addDemoSender(parsed.data.name);
       const { apiKey, rawKey } = addDemoApiKey(`${parsed.data.name} App`, [sender.id]);
       return NextResponse.json({ sender, apiKey, rawKey }, { status: 201 });
