@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: numa-worker
+    runtime: node
+    plan: free
+    rootDir: .
+    buildCommand: pnpm install --frozen-lockfile=false && pnpm --filter @numa/shared --filter @numa/database --filter @numa/transport --filter @numa/worker build
+    startCommand: pnpm --filter @numa/worker start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: NUMA_ENCRYPTION_KEY
+        sync: false
+      - key: NUMA_INTERNAL_SECRET
+        sync: false

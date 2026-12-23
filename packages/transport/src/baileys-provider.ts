@@ -1,0 +1,355 @@
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  makeCacheableSignalKeyStore,
+  type WASocket,
+  type WAMessage,
+} from 'baileys';
+import pino from 'pino';
+import type { ConnectionStatus } from '@numa/shared';
+import { type DatabaseAuthStore, useDatabaseAuthState } from './auth-store.js';
+import type {
+  ConnectionUpdateHandler,
+  IncomingMessageHandler,
+  MediaPayload,
+  OutboundMessageResult,
+  PairingChallenge,
+  WhatsAppProvider,
+} from './types.js';
+
+interface SenderSession {
+  senderId: string;
+  socket: WASocket | null;
+  status: ConnectionStatus;
+  latestQr: string | null;
+  phoneNumber?: string;
+  reconnectTimer?: NodeJS.Timeout;
+  isDisconnecting: boolean;
+}
+
+export interface BaileysProviderOptions {
+  authStore: DatabaseAuthStore;
+  masterKey: Buffer;
+  socketFactory?: typeof makeWASocket;
+}
+
+function toWhatsAppJid(recipient: string): string {
+  if (recipient.includes('@')) return recipient;
+  const digits = recipient.replace(/[^\d]/g, '');
+  if (!digits) {
+    throw new Error(`Invalid recipient phone number: ${recipient}`);
+  }
+  return `${digits}@s.whatsapp.net`;
+}
+
+function extractTextFromMessage(msg: WAMessage): string | undefined {
+  const m = msg.message;
+  if (!m) return undefined;
+  return (
+    m.conversation ??
+    m.extendedTextMessage?.text ??
+    m.imageMessage?.caption ??
+    m.videoMessage?.caption ??
+    undefined
+  );
+}
+
+export class BaileysProvider implements WhatsAppProvider {
+  private readonly sessions = new Map<string, SenderSession>();
+  private readonly groupSubjectCache = new Map<string, string>();
+  private readonly incomingHandlers = new Set<IncomingMessageHandler>();
+  private readonly connectionHandlers = new Set<ConnectionUpdateHandler>();
+  private readonly logger = pino({ level: 'silent' });
+  private readonly socketFactory: typeof makeWASocket;
+
+  constructor(private readonly options: BaileysProviderOptions) {
+    this.socketFactory = options.socketFactory ?? makeWASocket;
+  }
+
+  onIncomingMessage(handler: IncomingMessageHandler): void {
+    this.incomingHandlers.add(handler);
+  }
+
+  onConnectionUpdate(handler: ConnectionUpdateHandler): void {
+    this.connectionHandlers.add(handler);
+  }
+
+  getConnectionStatus(senderId: string): ConnectionStatus {
+    return this.sessions.get(senderId)?.status ?? 'disconnected';
+  }
+
+  async createSession(senderId: string): Promise<void> {
+    await this.startSocket(senderId);
+  }
+
+  async restoreSession(senderId: string): Promise<void> {
+    const existing = await this.options.authStore.getCredentials(senderId);
+    if (!existing) {
+      throw new Error(`No persisted credentials found for sender "${senderId}".`);
+    }
+    await this.startSocket(senderId);
+  }
+
+  async disconnectSession(senderId: string): Promise<void> {
+    const session = this.sessions.get(senderId);
+    if (!session) return;
+
+    session.isDisconnecting = true;
+    if (session.reconnectTimer) {
+      clearTimeout(session.reconnectTimer);
+      session.reconnectTimer = undefined;
+    }
+
+    try {
+      session.socket?.end(undefined);
+    } catch {
+      // Ignore socket close errors during explicit disconnect
+    }
+
+    session.socket = null;
+    session.latestQr = null;
+    this.updateStatus(senderId, 'disconnected');
+  }
+
+  async getPairingChallenge(
+    senderId: string,
+    phoneNumber?: string,
+  ): Promise<PairingChallenge | null> {
+    const session = this.sessions.get(senderId);
+    if (!session) return null;
+
+    if (phoneNumber && session.socket) {
+      const digits = phoneNumber.replace(/[^\d]/g, '');
+      const code = await session.socket.requestPairingCode(digits);
+      return { senderId, method: 'pairing_code', value: code };
+    }
+
+    if (session.latestQr) {
+      return { senderId, method: 'qr', value: session.latestQr };
+    }
+
+    return null;
+  }
+
+  async sendTextMessage(
+    senderId: string,
+    to: string,
+    text: string,
+  ): Promise<OutboundMessageResult> {
+    const session = this.sessions.get(senderId);
+    if (!session || !session.socket || session.status !== 'connected') {
+      throw new Error(
+        `Sender "${senderId}" is not connected (status: ${session?.status ?? 'disconnected'}).`,
+      );
+    }
+
+    const jid = toWhatsAppJid(to);
+    const sent = await session.socket.sendMessage(jid, { text });
+
+    return {
+      externalMessageId: sent?.key?.id ?? '',
+      accepted: Boolean(sent?.key?.id),
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  async sendMediaMessage(
+    _senderId: string,
+    _to: string,
+    _media: MediaPayload,
+  ): Promise<OutboundMessageResult> {
+    throw new Error('Media messaging is deferred to a later phase.');
+  }
+
+  private async startSocket(senderId: string): Promise<void> {
+    const existing = this.sessions.get(senderId);
+    if (existing?.reconnectTimer) {
+      clearTimeout(existing.reconnectTimer);
+    }
+
+    const session: SenderSession = existing ?? {
+      senderId,
+      socket: null,
+      status: 'disconnected',
+      latestQr: null,
+      isDisconnecting: false,
+    };
+    session.isDisconnecting = false;
+    this.sessions.set(senderId, session);
+
+    try {
+      const { state, saveCreds } = await useDatabaseAuthState(
+        this.options.authStore,
+        senderId,
+        this.options.masterKey,
+      );
+
+      let version: [number, number, number] | undefined;
+      try {
+        const latest = await fetchLatestBaileysVersion();
+        version = latest.version;
+      } catch {
+        // Fallback to bundled version
+      }
+
+      const sock = this.socketFactory({
+        version,
+        auth: {
+          creds: state.creds,
+          keys: makeCacheableSignalKeyStore(state.keys, this.logger),
+        },
+        logger: this.logger,
+        printQRInTerminal: false,
+        browser: ['Numa', 'Chrome', '1.0.0'],
+        syncFullHistory: false,
+      });
+
+      session.socket = sock;
+
+      sock.ev.on('creds.update', async () => {
+        try {
+          await saveCreds();
+        } catch (err) {
+          this.emitConnectionError(senderId, err);
+        }
+      });
+
+      sock.ev.on('connection.update', async (update) => {
+        try {
+          const { connection, lastDisconnect, qr } = update;
+
+          if (qr) {
+            session.latestQr = qr;
+            this.updateStatus(senderId, 'pairing_required', { qr });
+          }
+
+          if (connection === 'connecting') {
+            this.updateStatus(senderId, 'pairing_in_progress');
+          } else if (connection === 'open') {
+            session.latestQr = null;
+            const phone = sock.user?.id?.split(':')[0];
+            session.phoneNumber = phone;
+            this.updateStatus(senderId, 'connected', { phoneNumber: phone });
+          } else if (connection === 'close') {
+            session.socket = null;
+            if (session.isDisconnecting) {
+              this.updateStatus(senderId, 'disconnected');
+              return;
+            }
+
+            const statusCode = (
+              lastDisconnect?.error as { output?: { statusCode?: number } } | undefined
+            )?.output?.statusCode;
+
+            if (statusCode === DisconnectReason.loggedOut) {
+              this.updateStatus(senderId, 'logged_out', {
+                error: 'Session logged out from WhatsApp Linked Devices.',
+              });
+              return;
+            }
+
+            this.updateStatus(senderId, 'reconnecting', {
+              error: lastDisconnect?.error?.message ?? 'Connection closed',
+            });
+
+            session.reconnectTimer = setTimeout(() => {
+              void this.startSocket(senderId);
+            }, 3000);
+          }
+        } catch (err) {
+          this.emitConnectionError(senderId, err);
+        }
+      });
+
+      sock.ev.on('messages.upsert', async ({ messages, type }) => {
+        if (type !== 'notify') return;
+        for (const msg of messages) {
+          try {
+            if (msg.key.fromMe) continue;
+            const remoteJid = msg.key.remoteJid ?? 'unknown';
+            const altJid = (msg.key as { remoteJidAlt?: string }).remoteJidAlt;
+            const phoneJid = remoteJid.endsWith('@s.whatsapp.net')
+              ? remoteJid
+              : altJid?.endsWith('@s.whatsapp.net')
+                ? altJid
+                : undefined;
+            const phoneNumber = phoneJid ? `+${phoneJid.split('@')[0].split(':')[0]}` : undefined;
+
+            const isGroup = remoteJid.endsWith('@g.us');
+            let chatName: string | undefined = isGroup ? undefined : (msg.pushName ?? undefined);
+            const participantName: string | undefined = isGroup ? (msg.pushName ?? undefined) : undefined;
+
+            if (isGroup) {
+              const cached = this.groupSubjectCache.get(remoteJid);
+              if (cached) {
+                chatName = cached;
+              } else {
+                try {
+                  const meta = await sock.groupMetadata(remoteJid);
+                  if (meta?.subject) {
+                    this.groupSubjectCache.set(remoteJid, meta.subject);
+                    chatName = meta.subject;
+                  }
+                } catch {
+                  // Fallback if group metadata fetch fails
+                }
+              }
+            }
+
+            const text = extractTextFromMessage(msg);
+            const event = {
+              senderId,
+              externalMessageId: msg.key.id ?? '',
+              from: remoteJid,
+              phoneNumber: isGroup ? undefined : phoneNumber,
+              chatName,
+              participantName,
+              messageType: (text ? 'text' : 'unknown') as 'text' | 'unknown',
+              text,
+              receivedAt: new Date().toISOString(),
+              raw: msg,
+            };
+            for (const handler of this.incomingHandlers) {
+              await handler(event);
+            }
+          } catch (err) {
+            this.emitConnectionError(senderId, err);
+          }
+        }
+      });
+    } catch (err) {
+      this.emitConnectionError(senderId, err);
+    }
+  }
+
+  private emitConnectionError(senderId: string, err: unknown): void {
+    const message = err instanceof Error ? err.message : String(err);
+    this.updateStatus(senderId, 'error', { error: message });
+  }
+
+  private updateStatus(
+    senderId: string,
+    status: ConnectionStatus,
+    extra?: { qr?: string; phoneNumber?: string; error?: string },
+  ): void {
+    const session = this.sessions.get(senderId);
+    if (session) {
+      session.status = status;
+    }
+
+    const event = {
+      senderId,
+      status,
+      qr: extra?.qr,
+      phoneNumber: extra?.phoneNumber,
+      error: extra?.error,
+      timestamp: new Date().toISOString(),
+    };
+
+    for (const handler of this.connectionHandlers) {
+      void Promise.resolve(handler(event)).catch(() => {
+        // Isolate listener failures
+      });
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "name": "@numa/dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/api.test.ts"
+  },
+  "dependencies": {
+    "@numa/database": "workspace:*",
+    "@numa/shared": "workspace:*",
+    "@numa/transport": "workspace:*",
+    "@numa/validation": "workspace:*",
+    "@supabase/supabase-js": "^2.49.1",
+    "gsap": "^3.15.1",
+    "lenis": "^1.3.32",
+    "lucide-react": "^1.94.0",
+    "next": "^15.1.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

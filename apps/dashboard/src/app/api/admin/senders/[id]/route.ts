@@ -1,0 +1,102 @@
+import { NextResponse } from 'next/server';
+import { createSupabaseAdminClient, writeAuditLog } from '@numa/database';
+import { callWorkerInternal, requireAdminUser } from '@/lib/admin-auth';
+import {
+  deleteDemoSender,
+  disconnectDemoSender,
+  getDemoStore,
+  isLocalDemoMode,
+  reconnectDemoSender,
+} from '@/lib/local-demo-store';
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  try {
+    const admin = await requireAdminUser(request);
+    const { id } = await context.params;
+    const body = (await request.json()) as { action?: string; name?: string };
+
+    if (isLocalDemoMode()) {
+      const store = getDemoStore();
+      const sender = store.senders.find((s) => s.id === id);
+      if (!sender) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+
+      if (body.action === 'rename' && body.name?.trim()) {
+        sender.name = body.name.trim();
+      } else if (body.action === 'connect') {
+        await reconnectDemoSender(id);
+      } else if (body.action === 'disconnect') {
+        await disconnectDemoSender(id);
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    const db = createSupabaseAdminClient();
+    if (body.action === 'rename' && body.name?.trim()) {
+      const { error } = await db
+        .from('senders')
+        .update({ name: body.name.trim(), updated_at: new Date().toISOString() })
+        .eq('id', id);
+      if (error) throw error;
+    } else if (body.action === 'connect') {
+      await callWorkerInternal('/internal/senders/connect', 'POST', { sender_id: id });
+      await writeAuditLog(db, {
+        actorId: admin.id,
+        action: 'sender.connect_requested',
+        resourceType: 'sender',
+        resourceId: id,
+      });
+    } else if (body.action === 'disconnect') {
+      await callWorkerInternal(`/internal/senders/${id}/disconnect`, 'POST');
+      await writeAuditLog(db, {
+        actorId: admin.id,
+        action: 'sender.disconnected',
+        resourceType: 'sender',
+        resourceId: id,
+      });
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Error';
+    return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  try {
+    const admin = await requireAdminUser(request);
+    const { id } = await context.params;
+
+    if (isLocalDemoMode()) {
+      await deleteDemoSender(id);
+      return NextResponse.json({ ok: true });
+    }
+
+    const db = createSupabaseAdminClient();
+    try {
+      await callWorkerInternal(`/internal/senders/${id}/disconnect`, 'POST');
+    } catch {
+      // Proceed with deletion
+    }
+    const { error } = await db.from('senders').delete().eq('id', id);
+    if (error) throw error;
+
+    await writeAuditLog(db, {
+      actorId: admin.id,
+      action: 'sender.deleted',
+      resourceType: 'sender',
+      resourceId: id,
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Error';
+    return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
+  }
+}

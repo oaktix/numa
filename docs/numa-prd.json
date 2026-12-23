@@ -1,0 +1,1362 @@
+{
+  "document": {
+    "title": "NUMA - Product Requirements Document",
+    "version": "1.0.0",
+    "status": "Approved Architecture / Ready for Development",
+    "date": "2026-12-21",
+    "document_type": "Combined Technical and Non-Technical PRD",
+    "project_name": "Numa",
+    "working_name": true
+  },
+  "product_overview": {
+    "name": "Numa",
+    "category": "Internal WhatsApp Messaging Infrastructure",
+    "description": "Numa is a centralized, multi-number WhatsApp messaging gateway that allows authorized internal applications to send and receive WhatsApp messages through independently connected WhatsApp accounts using a Linked Devices authentication architecture.",
+    "vision": "Create a reusable messaging infrastructure that eliminates the need for each internal application to independently implement WhatsApp connection management and messaging integrations.",
+    "mission": "Provide a centralized, manageable, secure and cost-conscious WhatsApp messaging infrastructure for internal products.",
+    "initial_business_model": "Internal tool. No public SaaS commercialization at launch.",
+    "primary_users": [
+      "System administrator",
+      "Internal application developers",
+      "Authorized internal applications",
+      "Operations personnel"
+    ],
+    "core_value_proposition": [
+      "Centralized WhatsApp number management",
+      "Reusable messaging API",
+      "Independent WhatsApp sessions",
+      "Inbound and outbound messaging",
+      "Webhook-based event communication",
+      "Reduced integration complexity across internal products"
+    ]
+  },
+  "product_goals": {
+    "primary": [
+      "Allow administrators to connect multiple WhatsApp numbers.",
+      "Maintain independent authentication sessions for each connected number.",
+      "Allow authorized applications to send messages through selected numbers.",
+      "Receive incoming WhatsApp messages.",
+      "Forward relevant events to subscribed applications through webhooks.",
+      "Provide a centralized dashboard for infrastructure management.",
+      "Persist session information across worker restarts.",
+      "Minimize infrastructure expenditure during prototyping."
+    ],
+    "secondary": [
+      "Provide message history and status tracking.",
+      "Provide application-specific API keys.",
+      "Provide webhook delivery history.",
+      "Provide sender-level health monitoring.",
+      "Support future media messaging.",
+      "Allow future migration to always-on infrastructure without architectural redesign."
+    ],
+    "non_goals_for_initial_release": [
+      "Public SaaS subscriptions",
+      "Public customer registration",
+      "Billing and payment processing",
+      "Advanced chatbot builder",
+      "AI conversation automation",
+      "Campaign management",
+      "Contact database management",
+      "Advanced CRM functionality",
+      "Marketing automation suite"
+    ]
+  },
+  "confirmed_product_decisions": {
+    "whatsapp_integration": "Agent researches and selects the most suitable Linked Devices library.",
+    "preferred_initial_candidate": "Baileys",
+    "library_selection": "Provisional until proof-of-concept validation.",
+    "incoming_messages": true,
+    "outgoing_messages": true,
+    "sender_selection": "Manual sender selection through sender_id in every outbound API request.",
+    "hosting_strategy": "Free-tier prototype.",
+    "sender_limit": "No arbitrary Numa-imposed maximum.",
+    "session_management": "Independent session per connected sender.",
+    "authentication": "WhatsApp Linked Devices pairing.",
+    "pairing_methods": [
+      "QR code",
+      "Pairing code where supported by selected library"
+    ],
+    "persistent_session_storage": "Encrypted Supabase-backed storage.",
+    "queue_provider": "Supabase Queues / PGMQ",
+    "dashboard_hosting": "Vercel",
+    "worker_hosting": "Render",
+    "database": "Supabase PostgreSQL",
+    "development_environment": "Antigravity"
+  },
+  "stakeholders": {
+    "owner": {
+      "role": "Product owner and administrator",
+      "responsibilities": [
+        "Manage connected WhatsApp numbers",
+        "Create and revoke application API keys",
+        "Configure webhooks",
+        "Monitor message activity",
+        "Manage system settings",
+        "Review system health"
+      ]
+    },
+    "application_developer": {
+      "role": "Internal integration developer",
+      "responsibilities": [
+        "Integrate internal applications with Numa",
+        "Use authorized API credentials",
+        "Register webhook endpoints",
+        "Handle inbound events",
+        "Monitor message responses"
+      ]
+    },
+    "system_agent": {
+      "role": "AI development and maintenance agent",
+      "responsibilities": [
+        "Build application components",
+        "Maintain database migrations",
+        "Implement integrations",
+        "Run tests",
+        "Document changes",
+        "Monitor technical implementation against this PRD"
+      ]
+    }
+  },
+  "user_experience": {
+    "administrator_workflow": [
+      "Administrator opens Numa.",
+      "Administrator authenticates.",
+      "Administrator views system overview.",
+      "Administrator navigates to Senders.",
+      "Administrator initiates a new WhatsApp connection.",
+      "Numa generates a QR code or supported pairing challenge.",
+      "Administrator completes Linked Devices authentication on WhatsApp.",
+      "Numa securely persists authentication information.",
+      "The sender becomes available for authorized applications.",
+      "Administrator monitors sender health and messaging activity."
+    ],
+    "developer_workflow": [
+      "Administrator creates an application API key.",
+      "Administrator assigns permitted sender IDs to the key.",
+      "Developer receives the API key securely.",
+      "Developer integrates the Numa REST API.",
+      "Application submits an outbound message with sender_id.",
+      "Numa validates and queues the message.",
+      "Connection engine processes the message.",
+      "Numa records the available transport and delivery statuses.",
+      "Application receives relevant events through webhooks."
+    ],
+    "sender_management": {
+      "features": [
+        "Connect sender",
+        "Display pairing QR code",
+        "Pairing status",
+        "Rename sender",
+        "View sender details",
+        "View connection status",
+        "Reconnect sender",
+        "Disconnect sender",
+        "Delete sender",
+        "View sender activity"
+      ],
+      "statuses": [
+        "disconnected",
+        "pairing_required",
+        "pairing_in_progress",
+        "connected",
+        "connection_lost",
+        "reconnecting",
+        "logged_out",
+        "error"
+      ]
+    }
+  },
+  "dashboard_requirements": {
+    "application": "Next.js App Router",
+    "hosting": "Vercel",
+    "authentication": "Supabase Auth",
+    "design_direction": {
+      "style": "Minimal, functional, modern administrative dashboard",
+      "principles": [
+        "Clarity",
+        "Consistency",
+        "Low visual complexity",
+        "Responsive design",
+        "Clear status indicators",
+        "Accessible controls"
+      ],
+      "avoid": [
+        "Unnecessary animations",
+        "Decorative gradients",
+        "Overloaded dashboards",
+        "Unnecessary charts",
+        "Fake statistics"
+      ]
+    },
+    "navigation": [
+      {
+        "name": "Overview",
+        "route": "/overview",
+        "features": [
+          "Total senders",
+          "Connected senders",
+          "Disconnected senders",
+          "Messages sent",
+          "Messages received",
+          "Delivery outcomes",
+          "Recent activity",
+          "Worker health"
+        ]
+      },
+      {
+        "name": "Senders",
+        "route": "/senders",
+        "features": [
+          "List connected numbers",
+          "Connect new number",
+          "Display connection status",
+          "Rename sender",
+          "Disconnect sender",
+          "Reconnect sender",
+          "View sender activity"
+        ]
+      },
+      {
+        "name": "Messages",
+        "route": "/messages",
+        "features": [
+          "Outgoing message history",
+          "Incoming message history",
+          "Filter by sender",
+          "Filter by application",
+          "Filter by status",
+          "Search by recipient",
+          "Message details"
+        ]
+      },
+      {
+        "name": "API Keys",
+        "route": "/api-keys",
+        "features": [
+          "Generate API keys",
+          "Display key prefix",
+          "Assign application name",
+          "Assign permitted senders",
+          "Revoke API keys",
+          "View last usage"
+        ]
+      },
+      {
+        "name": "Webhooks",
+        "route": "/webhooks",
+        "features": [
+          "Register endpoint",
+          "Configure event subscriptions",
+          "Generate signing secret",
+          "View delivery history",
+          "Retry failed deliveries",
+          "Enable and disable endpoints"
+        ]
+      },
+      {
+        "name": "Settings",
+        "route": "/settings",
+        "features": [
+          "Administrator profile",
+          "System configuration",
+          "Retention settings",
+          "Worker status",
+          "Environment information"
+        ]
+      }
+    ]
+  },
+  "technical_architecture": {
+    "architecture_pattern": "Modular monorepo with independently deployable dashboard and worker applications.",
+    "components": {
+      "antigravity": {
+        "purpose": "AI-assisted software development environment",
+        "responsibilities": [
+          "Generate application code",
+          "Create database migrations",
+          "Implement integrations",
+          "Run tests",
+          "Debug application errors",
+          "Maintain documentation"
+        ],
+        "runtime_component": false
+      },
+      "vercel": {
+        "purpose": "Dashboard and request-driven API hosting",
+        "technology": "Next.js",
+        "responsibilities": [
+          "Administrator interface",
+          "Authentication interface",
+          "API key management",
+          "REST API endpoints",
+          "Request validation",
+          "Message submission",
+          "Pairing interface",
+          "Webhook configuration",
+          "Dashboard data retrieval"
+        ],
+        "must_not": [
+          "Maintain persistent WhatsApp sockets",
+          "Run permanent queue consumers",
+          "Store WhatsApp authentication credentials in client-accessible locations",
+          "Depend on long-running serverless processes"
+        ]
+      },
+      "supabase": {
+        "purpose": "Persistent backend infrastructure",
+        "services": [
+          "PostgreSQL",
+          "Supabase Auth",
+          "Supabase Queues",
+          "Row Level Security",
+          "Database RPC"
+        ],
+        "responsibilities": [
+          "Store application records",
+          "Store sender records",
+          "Store encrypted session credentials",
+          "Store Signal key records",
+          "Store message records",
+          "Maintain durable queues",
+          "Store webhook configurations",
+          "Store webhook delivery history",
+          "Store audit logs"
+        ]
+      },
+      "render": {
+        "purpose": "WhatsApp connection and background processing engine",
+        "technology": "Node.js with TypeScript",
+        "initial_hosting": "Render Free Web Service",
+        "responsibilities": [
+          "Maintain WhatsApp sessions",
+          "Generate pairing challenges",
+          "Restore saved sessions",
+          "Process outbound messages",
+          "Listen for incoming messages",
+          "Manage connection lifecycle",
+          "Process webhook jobs",
+          "Monitor sender health",
+          "Expose authenticated internal health endpoints"
+        ],
+        "prototype_limitations": [
+          "Free service sleeps after inactivity.",
+          "Local filesystem is ephemeral.",
+          "Cold starts introduce processing delays.",
+          "Inbound real-time availability cannot be guaranteed during sleep.",
+          "Continuous session availability is not guaranteed."
+        ]
+      }
+    }
+  },
+  "whatsapp_integration": {
+    "connection_model": "Linked Devices",
+    "library_selection_process": {
+      "candidates": [
+        "Baileys",
+        "WPPConnect",
+        "whatsapp-web.js",
+        "Other maintained alternatives"
+      ],
+      "evaluation_criteria": [
+        "Maintenance activity",
+        "Multi-session support",
+        "Authentication persistence",
+        "QR pairing",
+        "Pairing code support",
+        "Inbound events",
+        "Outbound messaging",
+        "Media support",
+        "Memory consumption",
+        "Runtime requirements",
+        "Render compatibility",
+        "Documentation quality",
+        "Security considerations",
+        "Platform terms compatibility"
+      ],
+      "initial_preference": "Baileys",
+      "selection_requires_proof_of_concept": true
+    },
+    "provider_abstraction": {
+      "required": true,
+      "description": "The WhatsApp integration must be isolated behind a provider adapter so the selected library can be replaced without rewriting business logic.",
+      "interface_methods": [
+        "createSession",
+        "restoreSession",
+        "disconnectSession",
+        "getConnectionStatus",
+        "sendTextMessage",
+        "sendMediaMessage",
+        "getPairingChallenge",
+        "onIncomingMessage",
+        "onConnectionUpdate"
+      ]
+    },
+    "session_management": {
+      "independent_sessions": true,
+      "persistent_credentials": true,
+      "encrypted_storage": true,
+      "session_restore_after_restart": true,
+      "database_backed_authentication_store": true,
+      "single_active_owner_per_sender": true,
+      "filesystem_dependency": false,
+      "session_data": [
+        "Authentication credentials",
+        "Signal Protocol keys",
+        "Session metadata",
+        "Connection state",
+        "Last connection timestamp",
+        "Last disconnection timestamp"
+      ],
+      "requirements": [
+        "Persist credential updates immediately.",
+        "Persist Signal key mutations reliably.",
+        "Use transactional database operations where appropriate.",
+        "Prevent concurrent workers from owning the same session.",
+        "Isolate failures between sender sessions.",
+        "Never expose credentials to dashboard clients.",
+        "Do not use development-only file-based authentication persistence as the final implementation."
+      ]
+    },
+    "connection_lifecycle": [
+      "disconnected",
+      "pairing_required",
+      "pairing_in_progress",
+      "connected",
+      "connection_lost",
+      "reconnecting",
+      "logged_out",
+      "error"
+    ],
+    "compliance": {
+      "integration_is_unofficial_unless_authorized": true,
+      "requirements": [
+        "Review applicable WhatsApp terms.",
+        "Verify appropriate permission for automated messaging.",
+        "Use consent-based messaging.",
+        "Respect applicable account and platform restrictions.",
+        "Do not implement anti-detection or enforcement-evasion mechanisms.",
+        "Do not implement unauthorized bulk messaging."
+      ]
+    }
+  },
+  "messaging_requirements": {
+    "outbound": {
+      "enabled": true,
+      "description": "Authorized applications submit outbound messages through Numa's REST API.",
+      "required_fields": [
+        "sender_id",
+        "to",
+        "type"
+      ],
+      "supported_initial_types": [
+        "text"
+      ],
+      "future_types": [
+        "image",
+        "document",
+        "video",
+        "audio"
+      ],
+      "sender_selection": {
+        "mode": "manual",
+        "required_for_every_request": true,
+        "default_sender_fallback": false,
+        "unknown_sender_behavior": "Reject request",
+        "unauthorized_sender_behavior": "Reject request"
+      },
+      "processing": [
+        "Authenticate API key.",
+        "Validate sender permissions.",
+        "Validate recipient and payload.",
+        "Validate idempotency key.",
+        "Persist message and queue job atomically.",
+        "Return message ID.",
+        "Process message asynchronously.",
+        "Persist transport result.",
+        "Process available delivery receipts."
+      ]
+    },
+    "inbound": {
+      "enabled": true,
+      "description": "Numa captures incoming WhatsApp events and forwards them to subscribed applications.",
+      "required_fields": [
+        "sender_id",
+        "message_id",
+        "from",
+        "message_type",
+        "received_at"
+      ],
+      "processing": [
+        "Capture WhatsApp event.",
+        "Identify receiving sender.",
+        "Normalize message payload.",
+        "Deduplicate event.",
+        "Persist incoming message.",
+        "Find authorized webhook subscribers.",
+        "Create webhook delivery jobs.",
+        "Deliver signed webhook."
+      ]
+    },
+    "message_statuses": [
+      "queued",
+      "processing",
+      "accepted",
+      "sent",
+      "delivered",
+      "read",
+      "failed",
+      "unknown"
+    ],
+    "status_rules": [
+      "API acceptance does not mean WhatsApp delivery.",
+      "Transport acceptance must be distinguished from delivery.",
+      "Only confirmed receipts may produce delivered or read states.",
+      "Unknown outcomes must not automatically trigger duplicate sends.",
+      "Preserve message status history where practical."
+    ],
+    "message_fields": [
+      "id",
+      "application_id",
+      "sender_id",
+      "recipient",
+      "direction",
+      "message_type",
+      "content",
+      "status",
+      "external_message_id",
+      "idempotency_key",
+      "error_code",
+      "error_message",
+      "created_at",
+      "updated_at"
+    ]
+  },
+  "rest_api": {
+    "base_path": "/api/v1",
+    "authentication": "Bearer API key",
+    "content_type": "application/json",
+    "endpoints": [
+      {
+        "method": "POST",
+        "path": "/messages",
+        "purpose": "Submit outbound message",
+        "request": {
+          "sender_id": "uuid",
+          "to": "+2348012345678",
+          "type": "text",
+          "text": "Your payment has been confirmed.",
+          "metadata": {
+            "reference": "PAY-1001"
+          }
+        },
+        "response": {
+          "success": true,
+          "message_id": "msg_uuid",
+          "status": "queued"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/messages",
+        "purpose": "Retrieve application-authorized message history"
+      },
+      {
+        "method": "GET",
+        "path": "/messages/:id",
+        "purpose": "Retrieve message details"
+      },
+      {
+        "method": "GET",
+        "path": "/senders",
+        "purpose": "List authorized senders"
+      },
+      {
+        "method": "GET",
+        "path": "/senders/:id",
+        "purpose": "Retrieve sender status"
+      },
+      {
+        "method": "GET",
+        "path": "/health",
+        "purpose": "API health information"
+      }
+    ],
+    "error_responses": [
+      "invalid_api_key",
+      "unauthorized_sender",
+      "sender_not_found",
+      "sender_disconnected",
+      "invalid_recipient",
+      "invalid_payload",
+      "missing_sender_id",
+      "duplicate_request",
+      "internal_error"
+    ],
+    "security_requirements": [
+      "Hash API keys before database storage.",
+      "Use HTTPS.",
+      "Never expose secret API keys after initial generation.",
+      "Validate all incoming requests.",
+      "Apply per-application access control.",
+      "Implement request size limits.",
+      "Implement idempotency.",
+      "Return consistent error structures."
+    ]
+  },
+  "webhooks": {
+    "enabled": true,
+    "delivery_model": "Asynchronous durable queue",
+    "signing": "HMAC-SHA256",
+    "events": [
+      "message.queued",
+      "message.processing",
+      "message.sent",
+      "message.delivered",
+      "message.read",
+      "message.failed",
+      "message.received",
+      "sender.connected",
+      "sender.disconnected"
+    ],
+    "payload_structure": {
+      "event": "message.received",
+      "event_id": "event_uuid",
+      "created_at": "ISO-8601 timestamp",
+      "data": {
+        "message_id": "message_uuid",
+        "sender_id": "sender_uuid",
+        "from": "+2348012345678",
+        "message_type": "text",
+        "text": "Hello"
+      }
+    },
+    "headers": [
+      "X-Numa-Event",
+      "X-Numa-Signature",
+      "X-Numa-Timestamp",
+      "X-Numa-Delivery-ID"
+    ],
+    "requirements": [
+      "Use separate signing secrets per endpoint.",
+      "Include unique event IDs.",
+      "Allow endpoint-specific event subscriptions.",
+      "Retry failed deliveries with exponential backoff.",
+      "Record delivery attempts.",
+      "Provide manual retry.",
+      "Prevent duplicate event processing through event IDs.",
+      "Never block WhatsApp event processing while waiting for a webhook."
+    ]
+  },
+  "database_design": {
+    "database": "Supabase PostgreSQL",
+    "tables": [
+      {
+        "name": "profiles",
+        "purpose": "Administrator profiles",
+        "fields": [
+          "id",
+          "email",
+          "role",
+          "created_at"
+        ]
+      },
+      {
+        "name": "applications",
+        "purpose": "Internal applications registered with Numa",
+        "fields": [
+          "id",
+          "name",
+          "description",
+          "status",
+          "created_at"
+        ]
+      },
+      {
+        "name": "api_keys",
+        "purpose": "Application API authentication",
+        "fields": [
+          "id",
+          "application_id",
+          "key_hash",
+          "key_prefix",
+          "permissions",
+          "created_at",
+          "last_used_at",
+          "revoked_at"
+        ]
+      },
+      {
+        "name": "senders",
+        "purpose": "Connected WhatsApp accounts",
+        "fields": [
+          "id",
+          "name",
+          "phone_number",
+          "connection_status",
+          "last_connected_at",
+          "last_disconnected_at",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      {
+        "name": "wa_session_credentials",
+        "purpose": "Encrypted WhatsApp authentication credentials",
+        "fields": [
+          "sender_id",
+          "encrypted_credentials",
+          "encryption_version",
+          "updated_at"
+        ]
+      },
+      {
+        "name": "wa_signal_keys",
+        "purpose": "Encrypted Signal Protocol key-value storage",
+        "fields": [
+          "sender_id",
+          "key_type",
+          "key_id",
+          "encrypted_value",
+          "updated_at"
+        ]
+      },
+      {
+        "name": "wa_session_metadata",
+        "purpose": "Session recovery and lifecycle metadata",
+        "fields": [
+          "sender_id",
+          "session_state",
+          "last_restore_at",
+          "last_error",
+          "updated_at"
+        ]
+      },
+      {
+        "name": "messages",
+        "purpose": "Inbound and outbound message records",
+        "fields": [
+          "id",
+          "application_id",
+          "sender_id",
+          "recipient",
+          "direction",
+          "message_type",
+          "content",
+          "status",
+          "external_message_id",
+          "idempotency_key",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      {
+        "name": "message_events",
+        "purpose": "Message status and event history",
+        "fields": [
+          "id",
+          "message_id",
+          "event_type",
+          "event_payload",
+          "created_at"
+        ]
+      },
+      {
+        "name": "webhook_endpoints",
+        "purpose": "Application webhook registrations",
+        "fields": [
+          "id",
+          "application_id",
+          "url",
+          "encrypted_secret",
+          "subscribed_events",
+          "enabled",
+          "created_at"
+        ]
+      },
+      {
+        "name": "webhook_deliveries",
+        "purpose": "Webhook delivery attempts",
+        "fields": [
+          "id",
+          "endpoint_id",
+          "event_id",
+          "status",
+          "attempt_count",
+          "response_code",
+          "next_attempt_at",
+          "created_at"
+        ]
+      },
+      {
+        "name": "worker_leases",
+        "purpose": "Prevent multiple workers from owning the same session",
+        "fields": [
+          "sender_id",
+          "worker_id",
+          "lease_expires_at",
+          "updated_at"
+        ]
+      },
+      {
+        "name": "audit_logs",
+        "purpose": "Administrative activity history",
+        "fields": [
+          "id",
+          "actor_id",
+          "action",
+          "resource_type",
+          "resource_id",
+          "metadata",
+          "created_at"
+        ]
+      }
+    ],
+    "queues": [
+      {
+        "name": "outbound_messages",
+        "purpose": "Durable outbound message processing"
+      },
+      {
+        "name": "webhook_deliveries",
+        "purpose": "Durable webhook processing"
+      }
+    ],
+    "database_rules": [
+      "Use UUID primary keys.",
+      "Use foreign keys.",
+      "Use appropriate indexes.",
+      "Use transactions for message creation and queue insertion.",
+      "Use Row Level Security.",
+      "Restrict session tables to trusted backend services.",
+      "Encrypt sensitive credentials before storage.",
+      "Implement retention and cleanup policies.",
+      "Never store unencrypted WhatsApp credentials.",
+      "Avoid unnecessary Realtime subscriptions."
+    ]
+  },
+  "worker_architecture": {
+    "runtime": "Node.js",
+    "language": "TypeScript",
+    "hosting": "Render",
+    "initial_instances": 1,
+    "modules": [
+      {
+        "name": "SessionManager",
+        "responsibilities": [
+          "Create sessions",
+          "Restore sessions",
+          "Persist credentials",
+          "Manage session lifecycle"
+        ]
+      },
+      {
+        "name": "ConnectionManager",
+        "responsibilities": [
+          "Track sender connections",
+          "Prevent duplicate session ownership",
+          "Handle disconnections",
+          "Coordinate reconnections"
+        ]
+      },
+      {
+        "name": "MessageProcessor",
+        "responsibilities": [
+          "Read outbound queue",
+          "Validate sender availability",
+          "Submit messages",
+          "Persist message outcomes"
+        ]
+      },
+      {
+        "name": "EventListener",
+        "responsibilities": [
+          "Capture incoming messages",
+          "Capture connection events",
+          "Normalize events",
+          "Persist inbound events"
+        ]
+      },
+      {
+        "name": "WebhookDispatcher",
+        "responsibilities": [
+          "Read webhook queue",
+          "Sign payloads",
+          "Deliver webhooks",
+          "Retry failures",
+          "Record delivery history"
+        ]
+      },
+      {
+        "name": "HealthMonitor",
+        "responsibilities": [
+          "Monitor worker health",
+          "Monitor sender health",
+          "Report processing status",
+          "Detect stale leases"
+        ]
+      }
+    ],
+    "internal_endpoints": [
+      "GET /health",
+      "GET /ready",
+      "POST /internal/wake",
+      "POST /internal/senders/connect",
+      "POST /internal/senders/:id/disconnect"
+    ],
+    "internal_security": [
+      "Require authentication for all internal endpoints.",
+      "Use separate internal service credentials.",
+      "Never expose administrative worker operations publicly.",
+      "Validate sender ownership before operations."
+    ]
+  },
+  "repository_structure": {
+    "type": "Monorepo",
+    "package_manager": "pnpm",
+    "structure": {
+      "apps/dashboard": "Next.js dashboard and API",
+      "apps/worker": "Node.js WhatsApp connection engine",
+      "packages/shared": "Shared types and utilities",
+      "packages/database": "Database clients and queries",
+      "packages/validation": "Shared request validation",
+      "packages/transport": "WhatsApp provider abstraction",
+      "supabase/migrations": "Database migrations",
+      "docs": "Technical and operational documentation"
+    }
+  },
+  "infrastructure_optimization": {
+    "strategy": "Free-tier prototype with persistent data and minimal service consumption.",
+    "render": {
+      "plan": "Free",
+      "service_count": 1,
+      "approach": "Single web service hosting the HTTP health server and worker modules",
+      "constraints": [
+        "Service sleeps after inactivity.",
+        "Filesystem is ephemeral.",
+        "Cold starts delay processing.",
+        "Continuous inbound connectivity is not guaranteed."
+      ],
+      "mitigation": [
+        "Store all persistent data in Supabase.",
+        "Restore sessions on startup.",
+        "Keep message jobs in durable queues.",
+        "Use adaptive polling.",
+        "Use best-effort wake requests.",
+        "Display degraded availability in dashboard."
+      ]
+    },
+    "vercel": {
+      "plan": "Hobby",
+      "approach": "Use request-driven functions and static frontend delivery.",
+      "optimization": [
+        "Avoid unnecessary function invocations.",
+        "Use pagination.",
+        "Avoid aggressive dashboard polling.",
+        "Keep API operations short.",
+        "Do not run persistent background processes."
+      ]
+    },
+    "supabase": {
+      "plan": "Free",
+      "optimization": [
+        "Use one project.",
+        "Use PostgreSQL queues.",
+        "Minimize redundant database reads.",
+        "Use indexed queries.",
+        "Use compact message metadata.",
+        "Avoid unnecessary Realtime subscriptions.",
+        "Implement retention cleanup.",
+        "Monitor database and storage consumption."
+      ]
+    },
+    "prototype_defaults": {
+      "worker_instances": 1,
+      "initial_message_concurrency": 1,
+      "sender_hard_limit": null,
+      "dashboard_polling": "Only when necessary",
+      "message_body_retention_days": 7,
+      "message_metadata_retention_days": 30,
+      "webhook_history_retention_days": 14,
+      "queue_polling": "Adaptive",
+      "media_messaging": "Later phase"
+    },
+    "upgrade_path": "Move the worker to an always-on hosting plan while retaining the same Supabase database, API contract and dashboard."
+  },
+  "security_requirements": {
+    "authentication": [
+      "Supabase Auth for administrators",
+      "Bearer API keys for applications",
+      "Internal service authentication for worker operations"
+    ],
+    "encryption": [
+      "Encrypt WhatsApp credentials at application level.",
+      "Encrypt Signal key records.",
+      "Use a master encryption key stored in Render secrets.",
+      "Use HTTPS.",
+      "Encrypt webhook signing secrets at rest."
+    ],
+    "access_control": [
+      "Use Row Level Security.",
+      "Restrict session data to trusted backend services.",
+      "Restrict API keys to assigned applications.",
+      "Restrict sender access per application.",
+      "Protect administrative operations."
+    ],
+    "audit": [
+      "Log API key creation.",
+      "Log API key revocation.",
+      "Log sender pairing.",
+      "Log sender disconnection.",
+      "Log configuration changes.",
+      "Do not log authentication credentials."
+    ]
+  },
+  "non_functional_requirements": {
+    "reliability": [
+      "Persist queued messages.",
+      "Restore valid sessions after process restarts.",
+      "Isolate individual sender failures.",
+      "Recover eligible queue jobs after worker interruption.",
+      "Avoid blind duplicate sends."
+    ],
+    "performance": [
+      "Return API acceptance after durable persistence.",
+      "Process messages asynchronously.",
+      "Use efficient database queries.",
+      "Avoid unnecessary polling."
+    ],
+    "scalability": [
+      "Support additional senders without schema changes.",
+      "Support additional internal applications.",
+      "Allow worker hosting to scale independently.",
+      "Keep WhatsApp provider implementation replaceable."
+    ],
+    "maintainability": [
+      "TypeScript throughout.",
+      "Modular architecture.",
+      "Documented interfaces.",
+      "Automated tests.",
+      "Database migrations.",
+      "Centralized error handling."
+    ],
+    "observability": [
+      "Worker health",
+      "Sender connection health",
+      "Queue health",
+      "Message processing errors",
+      "Webhook failures",
+      "Session restoration failures"
+    ]
+  },
+  "implementation_roadmap": [
+    {
+      "phase": 1,
+      "name": "WhatsApp Library Research and Proof of Concept",
+      "priority": "Critical",
+      "status": "completed",
+      "tasks": [
+        "Research candidate libraries.",
+        "Compare maintenance and functionality.",
+        "Select provisional library.",
+        "Implement two independent sessions.",
+        "Implement QR authentication.",
+        "Test incoming and outgoing messages.",
+        "Implement database-backed session persistence.",
+        "Restart worker and test restoration.",
+        "Measure memory consumption."
+      ],
+      "acceptance_criteria": [
+        "Two independent sessions authenticate successfully.",
+        "Each session can receive events.",
+        "Each session can submit a test message where authorized.",
+        "Both valid sessions restore after worker restart.",
+        "Failure of one session does not terminate the other."
+      ]
+    },
+    {
+      "phase": 2,
+      "name": "Repository and Infrastructure Foundation",
+      "priority": "High",
+      "status": "completed",
+      "tasks": [
+        "Create monorepo.",
+        "Configure pnpm.",
+        "Configure TypeScript.",
+        "Create Supabase project.",
+        "Configure Vercel.",
+        "Configure Render.",
+        "Create environment variable documentation.",
+        "Create initial migrations."
+      ]
+    },
+    {
+      "phase": 3,
+      "name": "Session and Connection Infrastructure",
+      "priority": "Critical",
+      "status": "completed",
+      "tasks": [
+        "Build sender schema.",
+        "Implement encryption.",
+        "Build authentication store.",
+        "Build session manager.",
+        "Build connection manager.",
+        "Implement worker leases.",
+        "Implement recovery logic."
+      ]
+    },
+    {
+      "phase": 4,
+      "name": "Administrator Dashboard",
+      "priority": "High",
+      "status": "completed",
+      "tasks": [
+        "Implement login.",
+        "Implement overview.",
+        "Implement sender management.",
+        "Implement QR pairing.",
+        "Implement sender status.",
+        "Implement disconnect and reconnect."
+      ]
+    },
+    {
+      "phase": 5,
+      "name": "Application API Key Management",
+      "priority": "High",
+      "status": "completed",
+      "tasks": [
+        "Implement application registration.",
+        "Generate API keys.",
+        "Hash API keys.",
+        "Implement sender permissions.",
+        "Implement revocation.",
+        "Build API key dashboard."
+      ]
+    },
+    {
+      "phase": 6,
+      "name": "Outbound Messaging",
+      "priority": "Critical",
+      "status": "completed",
+      "tasks": [
+        "Implement messages table.",
+        "Create outbound queue.",
+        "Implement REST endpoint.",
+        "Require sender_id.",
+        "Implement idempotency.",
+        "Build queue processor.",
+        "Implement message statuses.",
+        "Build message history."
+      ]
+    },
+    {
+      "phase": 7,
+      "name": "Inbound Messaging",
+      "priority": "Critical",
+      "status": "completed",
+      "tasks": [
+        "Implement inbound event listener.",
+        "Normalize incoming messages.",
+        "Persist inbound records.",
+        "Associate messages with sender IDs.",
+        "Implement event deduplication."
+      ]
+    },
+    {
+      "phase": 8,
+      "name": "Webhook Infrastructure",
+      "priority": "High",
+      "status": "completed",
+      "tasks": [
+        "Implement webhook registration.",
+        "Implement event subscriptions.",
+        "Implement HMAC signatures.",
+        "Create webhook queue.",
+        "Implement retries.",
+        "Implement delivery history.",
+        "Implement manual retry."
+      ]
+    },
+    {
+      "phase": 9,
+      "name": "Monitoring and Hardening",
+      "priority": "High",
+      "status": "completed",
+      "tasks": [
+        "Implement worker health.",
+        "Implement queue health.",
+        "Implement sender health.",
+        "Implement audit logs.",
+        "Test session restoration.",
+        "Test worker interruption.",
+        "Test duplicate request handling.",
+        "Review security.",
+        "Review resource consumption."
+      ]
+    },
+    {
+      "phase": 10,
+      "name": "Prototype Deployment",
+      "priority": "High",
+      "status": "ready_for_deployment",
+      "tasks": [
+        "Deploy dashboard to Vercel.",
+        "Deploy worker to Render.",
+        "Configure Supabase.",
+        "Configure production environment variables.",
+        "Run acceptance tests.",
+        "Document known limitations.",
+        "Prepare upgrade path."
+      ]
+    }
+  ],
+  "acceptance_criteria": {
+    "sender_management": [
+      "Administrator can connect multiple numbers.",
+      "Every number has an independent session.",
+      "Administrator can identify connection status.",
+      "Disconnecting one sender does not affect others.",
+      "No arbitrary sender maximum is implemented."
+    ],
+    "session_persistence": [
+      "Credentials are encrypted.",
+      "Credentials survive worker restarts.",
+      "Signal key updates are persisted.",
+      "Valid sessions restore without unnecessary pairing.",
+      "Concurrent session ownership is prevented."
+    ],
+    "outbound_messaging": [
+      "API key authentication works.",
+      "sender_id is mandatory.",
+      "Unauthorized senders are rejected.",
+      "Messages are durably queued.",
+      "Message outcomes are tracked.",
+      "Duplicate requests are handled safely."
+    ],
+    "inbound_messaging": [
+      "Incoming messages are captured.",
+      "Receiving sender is identified.",
+      "Message records are persisted.",
+      "Subscribed applications can receive events."
+    ],
+    "webhooks": [
+      "Endpoints can be registered.",
+      "Events can be subscribed to.",
+      "Payloads are signed.",
+      "Failed deliveries are retried.",
+      "Delivery attempts are recorded."
+    ],
+    "hosting": [
+      "Dashboard works on Vercel.",
+      "Worker runs on Render.",
+      "Persistent information lives in Supabase.",
+      "Worker can recover after restart.",
+      "Prototype hosting limitations are documented."
+    ]
+  },
+  "testing_strategy": {
+    "unit_tests": [
+      "API key validation",
+      "Request validation",
+      "Sender permissions",
+      "Message normalization",
+      "Webhook signing",
+      "Encryption and decryption",
+      "Queue processing"
+    ],
+    "integration_tests": [
+      "Supabase connectivity",
+      "Queue insertion and retrieval",
+      "Session persistence",
+      "Session restoration",
+      "API authentication",
+      "Webhook delivery"
+    ],
+    "end_to_end_tests": [
+      "Administrator connects sender.",
+      "Application submits message.",
+      "Worker processes message.",
+      "Message outcome is recorded.",
+      "Incoming message is captured.",
+      "Application receives webhook."
+    ],
+    "recovery_tests": [
+      "Worker restart",
+      "Database interruption",
+      "Session disconnection",
+      "Expired pairing challenge",
+      "Webhook endpoint failure",
+      "Queue visibility timeout",
+      "Ambiguous outbound submission outcome"
+    ]
+  },
+  "development_agent_instructions": {
+    "role": "Lead Software Architect and Full-Stack Engineer",
+    "development_environment": "Antigravity",
+    "working_mode": "Phased implementation with approval checkpoints",
+    "rules": [
+      "Read and understand the complete PRD before implementation.",
+      "Do not build the entire application in one operation.",
+      "Begin with Phase 1 only.",
+      "Research and validate the WhatsApp integration library.",
+      "Do not assume Rimbra uses a particular internal library.",
+      "Do not build the dashboard before validating session architecture.",
+      "Do not use mock data as a substitute for real functionality.",
+      "Mocks may only be used in explicitly designated tests.",
+      "Do not hardcode arbitrary sender limits.",
+      "Do not silently introduce additional paid infrastructure.",
+      "Do not store persistent sessions on ephemeral filesystems.",
+      "Do not expose secrets to browser clients.",
+      "Create database migrations for schema changes.",
+      "Write tests for critical functionality.",
+      "Maintain documentation.",
+      "Keep provider-specific code isolated.",
+      "Report infrastructure implications before adding services.",
+      "Request approval before moving to the next major phase."
+    ],
+    "phase_completion_report": [
+      "Implementation summary",
+      "Files created",
+      "Files modified",
+      "Database changes",
+      "Environment variables",
+      "Tests performed",
+      "Test results",
+      "Infrastructure usage",
+      "Known limitations",
+      "Outstanding risks",
+      "Next phase recommendation"
+    ],
+    "first_instruction": "Start with Phase 1. Research and compare WhatsApp Linked Devices libraries, then build a proof of concept demonstrating two independent sessions, database-backed authentication persistence, inbound events, outbound test messaging where authorized, and successful session restoration after a worker restart. Do not build the dashboard or the complete API until this proof of concept passes."
+  },
+  "future_development": {
+    "features": [
+      "Media messaging",
+      "Message templates",
+      "Advanced delivery analytics",
+      "Application-level usage analytics",
+      "Scheduled messaging",
+      "Multiple worker instances",
+      "Advanced sender routing",
+      "Automated operational alerts",
+      "Public developer documentation",
+      "Potential public SaaS offering"
+    ],
+    "scaling_strategy": "Separate connection workers, queue consumers and webhook dispatchers when operational requirements justify additional services.",
+    "migration_strategy": "Preserve database schemas and API contracts when moving from prototype hosting to always-on hosting."
+  },
+  "definition_of_done": [
+    "Numa can manage multiple independent authorized WhatsApp Linked Devices sessions.",
+    "Valid sessions persist across worker restarts.",
+    "The administrator can manage senders through a dashboard.",
+    "Internal applications can authenticate through API keys.",
+    "Every outgoing request specifies sender_id.",
+    "Outbound messages are durably queued and processed.",
+    "Incoming messages are captured and persisted.",
+    "Applications receive subscribed webhook events.",
+    "Message and sender statuses are visible.",
+    "Security and access controls are implemented.",
+    "Automated tests pass.",
+    "The prototype is deployed on Vercel, Render and Supabase.",
+    "Free-tier limitations and production upgrade requirements are documented."
+  ]
+}
