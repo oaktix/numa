@@ -16,9 +16,6 @@ importers:
       '@numa/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@numa/transport':
-        specifier: workspace:*
-        version: link:../../packages/transport
       '@numa/validation':
         specifier: workspace:*
         version: link:../../packages/validation
