@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "pnpm -C ../.. --filter @numa/shared --filter @numa/validation --filter @numa/database --filter @numa/transport build && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/api.test.ts"
