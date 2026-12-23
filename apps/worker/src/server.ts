@@ -43,6 +43,12 @@ export function createWorkerServer(options: WorkerServerOptions): http.Server {
       res.end(JSON.stringify(body));
     };
 
+    // Unauthenticated liveness probe for Render platform healthCheckPath
+    if (method === 'GET' && url.pathname === '/healthz') {
+      sendJson(200, { status: 'ok' });
+      return;
+    }
+
     if (!isAuthorizedInternalRequest(req.headers, options.internalSecret)) {
       sendJson(401, { error: 'unauthorized' });
       return;

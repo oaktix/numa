@@ -2,15 +2,19 @@ import { createClient } from '@supabase/supabase-js';
 
 export const DEMO_TOKEN_STORAGE_KEY = 'numa_demo_token';
 
-export const isSupabaseConfigured = Boolean(
-  process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-);
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+const supabasePublishableKey =
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  '';
+
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabasePublishableKey);
 
 export function createSupabaseBrowserClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://127.0.0.1:54321';
-  const anonKey =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'local-preview-anon-key-not-connected';
-  return createClient(url, anonKey);
+  return createClient(
+    supabaseUrl || 'http://127.0.0.1:54321',
+    supabasePublishableKey || 'sb_publishable_local_preview_not_connected',
+  );
 }
 
 export async function getAdminAccessToken(): Promise<string | null> {

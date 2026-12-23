@@ -9,7 +9,10 @@ export const DEMO_ADMIN_PASSWORD = 'numa-admin-2026';
 export const DEMO_ADMIN_TOKEN = 'numa-local-demo-admin';
 
 export function isLocalDemoMode(): boolean {
-  return !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const hasSecret = Boolean(
+    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY,
+  );
+  return !process.env.SUPABASE_URL || !hasSecret;
 }
 
 export interface DemoSender {
