@@ -102,7 +102,7 @@ export async function POST(request: Request) {
       throw error ?? new Error('Failed to enqueue outbound message.');
     }
 
-    void wakeWorkerBestEffort();
+    await wakeWorkerBestEffort();
 
     return NextResponse.json(
       {

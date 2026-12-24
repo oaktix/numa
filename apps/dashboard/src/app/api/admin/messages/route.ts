@@ -21,7 +21,9 @@ export async function GET(request: Request) {
     const db = createSupabaseAdminClient();
     const { data, error } = await db
       .from('messages')
-      .select('id, sender_id, recipient, direction, message_type, status, content, created_at')
+      .select(
+        'id, sender_id, recipient, direction, message_type, status, error_code, error_message, external_message_id, content, created_at',
+      )
       .order('created_at', { ascending: false })
       .limit(500);
     if (error) throw error;
@@ -126,7 +128,7 @@ export async function POST(request: Request) {
     if (error || !enqueued?.[0]) {
       throw error ?? new Error('Failed to enqueue message.');
     }
-    void wakeWorkerBestEffort();
+    await wakeWorkerBestEffort();
 
     return NextResponse.json(
       { success: true, message_id: enqueued[0].message_id, status: enqueued[0].status },

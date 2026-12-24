@@ -72,6 +72,9 @@ export class MessageProcessor {
       }
 
       const nextStatus = result.accepted ? 'sent' : 'unknown';
+      console.log(
+        `[MessageProcessor] Outbound ${message_id} (${msgType}) -> ${msg.recipient}: status=${nextStatus} extId=${result.externalMessageId}`,
+      );
       await this.db
         .from('messages')
         .update({
@@ -98,6 +101,7 @@ export class MessageProcessor {
       }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
+      console.error(`[MessageProcessor] Outbound ${message_id} failed:`, errMsg);
       await this.db
         .from('messages')
         .update({
