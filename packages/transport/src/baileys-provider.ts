@@ -99,7 +99,7 @@ export class BaileysProvider implements WhatsAppProvider {
   private cachedVersion: { version: [number, number, number]; fetchedAt: number } | null = null;
   private readonly incomingHandlers = new Set<IncomingMessageHandler>();
   private readonly connectionHandlers = new Set<ConnectionUpdateHandler>();
-  private readonly logger = pino({ level: 'silent' });
+  private readonly logger = pino({ level: 'info' });
   private readonly socketFactory: typeof makeWASocket;
 
   constructor(private readonly options: BaileysProviderOptions) {
@@ -353,7 +353,7 @@ export class BaileysProvider implements WhatsAppProvider {
       });
 
       sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify' && type !== 'append') return;
+        if (type !== 'notify' && type !== 'append' && type !== 'init') return;
         const tenMinutesAgoMs = Date.now() - 10 * 60 * 1000;
 
         for (const msg of messages) {
@@ -361,18 +361,11 @@ export class BaileysProvider implements WhatsAppProvider {
             if (msg.key.fromMe) continue;
             const remoteJid = msg.key.remoteJid ?? '';
 
-            // Strictly allow only 1:1 chats (@s.whatsapp.net, @lid) and groups (@g.us).
-            // Drops WhatsApp Channels (@newsletter), Statuses (status@broadcast), and broadcasts.
             const isGroup = remoteJid.endsWith('@g.us');
             const isDirect =
               remoteJid.endsWith('@s.whatsapp.net') || remoteJid.endsWith('@lid');
-            if (!isGroup && !isDirect) continue;
 
-            // Skip empty protocol/stub messages with no user-visible content
-            const text = extractTextFromMessage(msg);
-            if (!text) {
-              continue;
-            }
+            const text = extractTextFromMessage(msg) ?? '[Media]';
 
             const tsRaw = Number(msg.messageTimestamp ?? 0);
             const msgTimeMs = tsRaw > 0 ? tsRaw * 1000 : Date.now();
@@ -440,8 +433,11 @@ export class BaileysProvider implements WhatsAppProvider {
             for (const handler of this.incomingHandlers) {
               await handler(event);
             }
-          } catch {
-            // Isolate per-message errors so one message never breaks the session listener
+          } catch (err) {
+            this.logger.error(
+              { err, msgId: msg.key.id, remoteJid: msg.key.remoteJid },
+              'Failed to process inbound message',
+            );
           }
         }
       });

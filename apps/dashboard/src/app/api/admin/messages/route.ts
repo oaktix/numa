@@ -18,20 +18,18 @@ export async function GET(request: Request) {
     }
 
     const db = createSupabaseAdminClient();
+    const url = new URL(request.url);
+    const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') ?? 100)));
+    const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0));
+
     const { data, error } = await db
       .from('messages')
       .select('id, sender_id, recipient, direction, status, content, created_at')
       .order('created_at', { ascending: false })
-      .limit(500);
+      .range(offset, offset + limit - 1);
     if (error) throw error;
 
-    // Strictly return only 1:1 chats and groups (filter out any legacy @newsletter or status@broadcast rows)
-    const filtered = (data ?? []).filter((m) => {
-      const r = String(m.recipient ?? '');
-      return !r.includes('@newsletter') && !r.includes('@broadcast');
-    });
-
-    return NextResponse.json({ messages: filtered });
+    return NextResponse.json({ messages: data ?? [] });
   } catch (err) {
     const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });

@@ -67,8 +67,13 @@ export class EventListener {
         .select('id')
         .maybeSingle();
 
-      // Ignore duplicate inbound events enforced by unique index
-      if (error || !inserted) return;
+      if (error) {
+        // Unique violation = duplicate inbound event, safe to skip
+        if ((error as { code?: string }).code === '23505') return;
+        console.error('[EventListener] Failed to insert inbound message:', error);
+        return;
+      }
+      if (!inserted) return;
 
       await this.db.from('message_events').insert({
         message_id: inserted.id,

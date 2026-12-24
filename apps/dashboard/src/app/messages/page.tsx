@@ -211,9 +211,6 @@ export default function MessagesPage() {
     });
 
     for (const m of chronological) {
-      if (m.recipient.includes('@newsletter') || m.recipient.includes('@broadcast')) {
-        continue;
-      }
       const group = isGroupJid(m.recipient);
       const canonicalId = group ? m.recipient : normalizeDirectId(m.recipient, m.content?.phoneNumber);
       const key = `${m.sender_id}::${canonicalId}`;
