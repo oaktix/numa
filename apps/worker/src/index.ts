@@ -1,4 +1,3 @@
-import os from 'node:os';
 import { createSupabaseAdminClient, deriveMasterKey } from '@numa/database';
 import { BaileysProvider, SupabaseAuthStore } from '@numa/transport';
 import { EventListener } from './modules/event-listener.js';
@@ -8,9 +7,19 @@ import { ConnectionManager, SessionManager } from './modules/session-manager.js'
 import { WebhookDispatcher } from './modules/webhook-dispatcher.js';
 import { createWorkerServer } from './server.js';
 
+// Prevent stray async socket/network errors from crashing the worker process
+process.on('unhandledRejection', (reason) => {
+  console.error('[Numa Worker] UnhandledRejection (isolated):', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[Numa Worker] UncaughtException (isolated):', err);
+});
+
 async function main(): Promise<void> {
   const port = Number(process.env.PORT ?? 3001);
-  const workerId = process.env.WORKER_ID ?? `render-${os.hostname()}-${process.pid}`;
+  // Use a stable default workerId for single-instance hosting so restarts immediately reclaim leases
+  const workerId = process.env.WORKER_ID ?? 'numa-primary-worker';
   const encryptionSecret = process.env.NUMA_ENCRYPTION_KEY ?? '';
   const internalSecret = process.env.NUMA_INTERNAL_SECRET ?? '';
 
@@ -55,9 +64,16 @@ async function main(): Promise<void> {
     console.log(`[Numa Worker] HTTP server listening on port ${port} (workerId=${workerId})`);
   });
 
-  const restored = await sessionManager.restorePersistedSessions();
-  console.log(`[Numa Worker] Restored ${restored.length} persisted session(s).`);
+  // Mark worker ready immediately and restore persisted sessions in the background
   healthMonitor.markReady();
+  void sessionManager
+    .restorePersistedSessions()
+    .then((restored) => {
+      console.log(`[Numa Worker] Restored ${restored.length} persisted session(s).`);
+    })
+    .catch((err) => {
+      console.error('[Numa Worker] Background session restore error:', err);
+    });
 
   const leaseTimer = setInterval(() => {
     void healthMonitor.heartbeat().catch((err) => {
