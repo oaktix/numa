@@ -327,8 +327,8 @@ export default function MessagesPage() {
         <EmptyState
           icon={MessageSquare}
           tone="green"
-          title="No conversations yet"
-          description="Start a new WhatsApp chat or wait for an incoming message on your connected sender."
+          title="No new messages yet"
+          description="Numa captures new incoming and outgoing messages from the moment you link (old phone history isn't imported). Click Start New Chat or send a message to your WhatsApp number."
           ctaLabel="Start New Chat"
           onCtaClick={() => setNewChatOpen(true)}
         />

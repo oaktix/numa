@@ -91,6 +91,14 @@ export class SessionManager {
         updated_at: new Date().toISOString(),
       })
       .eq('id', senderId);
+    await this.db.from('wa_session_metadata').upsert(
+      {
+        sender_id: senderId,
+        session_state: { status: 'disconnected', qr: null },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'sender_id' },
+    );
   }
 
   async restorePersistedSessions(): Promise<string[]> {

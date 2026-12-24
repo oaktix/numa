@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createSupabaseAdminClient, generateApiKey, writeAuditLog } from '@numa/database';
+import { createSupabaseAdminClient, writeAuditLog } from '@numa/database';
 import { createSenderSchema } from '@numa/validation';
 import { callWorkerInternal, extractErrorMessage, requireAdminUser } from '@/lib/admin-auth';
 import { isLocalDemoMode } from '@/lib/demo-mode';
@@ -48,10 +48,9 @@ export async function POST(request: Request) {
     }
 
     if (isLocalDemoMode()) {
-      const { addDemoApiKey, addDemoSender } = await import('@/lib/local-demo-store');
+      const { addDemoSender } = await import('@/lib/local-demo-store');
       const sender = await addDemoSender(parsed.data.name);
-      const { apiKey, rawKey } = addDemoApiKey(`${parsed.data.name} App`, [sender.id]);
-      return NextResponse.json({ sender, apiKey, rawKey }, { status: 201 });
+      return NextResponse.json({ sender }, { status: 201 });
     }
 
     const db = createSupabaseAdminClient();
@@ -70,38 +69,13 @@ export async function POST(request: Request) {
       metadata: { name: sender.name },
     });
 
-    // Provision a scoped application API key for this sender
-    const { data: app } = await db
-      .from('applications')
-      .insert({ name: `${sender.name} App` })
-      .select('id')
-      .single();
-
-    let apiKey = null;
-    let rawKey: string | null = null;
-    if (app) {
-      const generated = generateApiKey();
-      const { data: keyRow } = await db
-        .from('api_keys')
-        .insert({
-          application_id: app.id,
-          key_hash: generated.keyHash,
-          key_prefix: generated.keyPrefix,
-          permissions: { sender_ids: [sender.id] },
-        })
-        .select('id, application_id, key_prefix, permissions, created_at')
-        .single();
-      apiKey = keyRow;
-      rawKey = generated.rawKey;
-    }
-
     try {
       await callWorkerInternal('/internal/senders/connect', 'POST', { sender_id: sender.id });
     } catch {
       // Worker may be waking; dashboard will show status
     }
 
-    return NextResponse.json({ sender, apiKey, rawKey }, { status: 201 });
+    return NextResponse.json({ sender }, { status: 201 });
   } catch (err) {
     const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });

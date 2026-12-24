@@ -48,7 +48,29 @@ export async function PATCH(
         resourceId: id,
       });
     } else if (body.action === 'disconnect') {
-      await callWorkerInternal(`/internal/senders/${id}/disconnect`, 'POST');
+      try {
+        await callWorkerInternal(`/internal/senders/${id}/disconnect`, 'POST');
+      } catch {
+        // Still mark disconnected in DB if worker is sleeping/unreachable
+      }
+      await db
+        .from('senders')
+        .update({
+          connection_status: 'disconnected',
+          last_disconnected_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id);
+      await db
+        .from('wa_session_metadata')
+        .upsert(
+          {
+            sender_id: id,
+            session_state: { status: 'disconnected', qr: null },
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'sender_id' },
+        );
       await writeAuditLog(db, {
         actorId: admin.id,
         action: 'sender.disconnected',

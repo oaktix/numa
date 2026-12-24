@@ -201,7 +201,7 @@ export default function SendersPage() {
         step: 'qr',
         senderId: json.sender.id,
         senderName: json.sender.name,
-        rawKey: json.rawKey ?? null,
+        rawKey: null,
       });
     } finally {
       setSubmitting(false);
@@ -219,12 +219,44 @@ export default function SendersPage() {
 
   async function handleAction(id: string, action: 'connect' | 'disconnect') {
     if (!token) return;
-    await fetch(`/api/admin/senders/${id}`, {
+    setError(null);
+    const res = await fetch(`/api/admin/senders/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ action }),
     });
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+      setError(errJson?.error ?? `Failed to ${action} sender.`);
+    }
     await refresh(token);
+  }
+
+  async function handleGenerateKeyForSender(senderId: string, senderName: string) {
+    if (!token) return;
+    setError(null);
+    const res = await fetch('/api/admin/api-keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        application_name: `${senderName} App`,
+        sender_ids: [senderId],
+      }),
+    });
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+      setError(errJson?.error ?? 'Failed to generate API key.');
+      return;
+    }
+    const json = (await res.json()) as { rawKey?: string };
+    setConfirmedCopied(false);
+    setCopiedField(null);
+    setOnboardingModal({
+      step: 'apikey',
+      senderId,
+      senderName,
+      rawKey: json.rawKey ?? null,
+    });
   }
 
   const modalSender = onboardingModal
@@ -583,25 +615,31 @@ export default function SendersPage() {
                 >
                   Close
                 </button>
-                {onboardingModal.rawKey ? (
+                {modalConnected ? (
                   <button
                     type="button"
                     className="rc-btn-primary"
                     onClick={() =>
-                      setOnboardingModal((prev) => (prev ? { ...prev, step: 'apikey' } : null))
+                      void handleGenerateKeyForSender(
+                        onboardingModal.senderId,
+                        onboardingModal.senderName,
+                      )
                     }
                   >
-                    {modalConnected ? 'Next: Save API Key' : 'Skip / Next: API Key'}{' '}
-                    <ArrowRight size={14} />
+                    Generate API Key for This Number <ArrowRight size={14} />
                   </button>
                 ) : (
                   <button
                     type="button"
-                    className="rc-btn-primary"
-                    disabled={!modalConnected}
-                    onClick={() => setOnboardingModal(null)}
+                    className="rc-btn-tertiary"
+                    onClick={() =>
+                      void handleGenerateKeyForSender(
+                        onboardingModal.senderId,
+                        onboardingModal.senderName,
+                      )
+                    }
                   >
-                    Done
+                    Skip QR &amp; Generate API Key
                   </button>
                 )}
               </div>
