@@ -44,6 +44,6 @@ export async function callWorkerInternal(
       'x-numa-internal-secret': secret,
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(20_000),
   });
 }

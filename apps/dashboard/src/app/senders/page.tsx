@@ -6,10 +6,13 @@ import QRCode from 'qrcode';
 import {
   ArrowRight,
   Check,
+  CheckCircle2,
   Copy,
   HelpCircle,
   KeyRound,
   Plus,
+  QrCode,
+  RefreshCw,
   Smartphone,
   Sparkles,
   X,
@@ -33,12 +36,12 @@ const TOUR_STORAGE_KEY = 'numa_onboarding_tour_dismissed';
 
 const TOUR_STEPS = [
   {
-    title: 'Step 1 of 3 — Add a WhatsApp Number',
-    body: 'Enter a label below (e.g. "Support Line") and click Connect New Number. Numa will generate a Linked Devices QR code and isolate its session.',
+    title: 'Step 1 of 3 — Connect & Scan QR Code',
+    body: 'Enter a label below and click Connect New Number. Numa will generate a Linked Devices QR code—scan it with WhatsApp on your phone first.',
   },
   {
     title: 'Step 2 of 3 — Copy Your Scoped API Key',
-    body: 'As soon as you add a number, a pop-up shows your one-time API key and sender_id. Copy and confirm it so your apps can send messages.',
+    body: 'After scanning the QR code, Numa shows your one-time API key and sender_id. Copy and confirm it so your apps can send messages.',
   },
   {
     title: 'Step 3 of 3 — Configure Webhooks',
@@ -62,11 +65,12 @@ export default function SendersPage() {
   const [showTour, setShowTour] = useState(false);
   const [tourStep, setTourStep] = useState(0);
 
-  // Post-Create API Key Modal state
-  const [createdModal, setCreatedModal] = useState<{
+  // Post-Create Onboarding Modal: Step 1 (QR) -> Step 2 (API Key) -> Step 3 (/webhooks)
+  const [onboardingModal, setOnboardingModal] = useState<{
+    step: 'qr' | 'apikey';
     senderId: string;
     senderName: string;
-    rawKey: string;
+    rawKey: string | null;
   } | null>(null);
   const [copiedField, setCopiedField] = useState<'key' | 'sender' | null>(null);
   const [confirmedCopied, setConfirmedCopied] = useState(false);
@@ -81,9 +85,9 @@ export default function SendersPage() {
   }, []);
 
   useEffect(() => {
-    if (createdModal) stopScroll();
+    if (onboardingModal) stopScroll();
     else startScroll();
-  }, [createdModal, stopScroll, startScroll]);
+  }, [onboardingModal, stopScroll, startScroll]);
 
   const refresh = useCallback(async (authToken: string) => {
     setLoading(true);
@@ -129,12 +133,14 @@ export default function SendersPage() {
     void init();
   }, [refresh]);
 
-  // Poll every 2.5s while any sender is waiting for QR scan or reconnecting
+  // Poll every 2.5s while any sender is pairing/reconnecting or the QR modal is open
   useEffect(() => {
     if (!token) return;
-    const needsPoll = senders.some((s) =>
-      ['pairing_required', 'pairing_in_progress', 'reconnecting'].includes(s.connection_status),
-    );
+    const needsPoll =
+      onboardingModal?.step === 'qr' ||
+      senders.some((s) =>
+        ['pairing_required', 'pairing_in_progress', 'reconnecting'].includes(s.connection_status),
+      );
     if (!needsPoll) return;
 
     const timer = setInterval(() => {
@@ -157,7 +163,7 @@ export default function SendersPage() {
     }, 2500);
 
     return () => clearInterval(timer);
-  }, [token, senders]);
+  }, [token, senders, onboardingModal?.step]);
 
   function skipTour() {
     setShowTour(false);
@@ -170,6 +176,7 @@ export default function SendersPage() {
     e.preventDefault();
     if (!token || !newName.trim()) return;
     setSubmitting(true);
+    setError(null);
     try {
       const res = await fetch('/api/admin/senders', {
         method: 'POST',
@@ -177,7 +184,8 @@ export default function SendersPage() {
         body: JSON.stringify({ name: newName.trim() }),
       });
       if (!res.ok) {
-        setError('Failed to create sender.');
+        const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(errJson?.error ?? 'Failed to create sender.');
         return;
       }
       const json = (await res.json()) as {
@@ -187,15 +195,14 @@ export default function SendersPage() {
       setNewName('');
       await refresh(token);
 
-      if (json.rawKey) {
-        setConfirmedCopied(false);
-        setCopiedField(null);
-        setCreatedModal({
-          senderId: json.sender.id,
-          senderName: json.sender.name,
-          rawKey: json.rawKey,
-        });
-      }
+      setConfirmedCopied(false);
+      setCopiedField(null);
+      setOnboardingModal({
+        step: 'qr',
+        senderId: json.sender.id,
+        senderName: json.sender.name,
+        rawKey: json.rawKey ?? null,
+      });
     } finally {
       setSubmitting(false);
     }
@@ -219,6 +226,12 @@ export default function SendersPage() {
     });
     await refresh(token);
   }
+
+  const modalSender = onboardingModal
+    ? senders.find((s) => s.id === onboardingModal.senderId)
+    : undefined;
+  const modalQr = onboardingModal ? qrImages[onboardingModal.senderId] : undefined;
+  const modalConnected = modalSender?.connection_status === 'connected';
 
   return (
     <DashboardShell>
@@ -405,6 +418,24 @@ export default function SendersPage() {
                         </div>
                       )}
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        {s.connection_status !== 'connected' && (
+                          <button
+                            type="button"
+                            className="rc-btn-primary"
+                            onClick={() => {
+                              void handleAction(s.id, 'connect');
+                              setOnboardingModal({
+                                step: 'qr',
+                                senderId: s.id,
+                                senderName: s.name,
+                                rawKey: null,
+                              });
+                            }}
+                          >
+                            <QrCode size={14} />
+                            Pair QR
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="rc-btn-tertiary"
@@ -429,8 +460,8 @@ export default function SendersPage() {
         </div>
       )}
 
-      {/* Step 2 Pop-Up Modal: One-Time API Key + Confirm + Redirect to Webhooks */}
-      {createdModal && (
+      {/* Onboarding Modal: Step 1 (QR Scan) -> Step 2 (API Key) -> Step 3 (/webhooks) */}
+      {onboardingModal && (
         <div
           style={{
             position: 'fixed',
@@ -443,143 +474,277 @@ export default function SendersPage() {
             padding: 16,
           }}
         >
-          <div
-            className="rc-card"
-            style={{
-              maxWidth: 500,
-              width: '100%',
-              borderColor: 'var(--hairline-strong)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 16,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <ClayIcon icon={KeyRound} tone="green" size="md" />
-                <div>
-                  <span className="rc-badge rc-badge-green" style={{ marginBottom: 4 }}>
-                    Step 2 of 3 • Save Credentials
-                  </span>
-                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: 'var(--ink)' }}>
-                    {createdModal.senderName} Created!
-                  </h2>
+          {onboardingModal.step === 'qr' ? (
+            <div
+              className="rc-card"
+              style={{
+                maxWidth: 460,
+                width: '100%',
+                borderColor: 'var(--hairline-strong)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 16,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <ClayIcon icon={QrCode} tone={modalConnected ? 'green' : 'blue'} size="md" />
+                  <div>
+                    <span className="rc-badge rc-badge-blue" style={{ marginBottom: 4 }}>
+                      Step 1 of 3 • Link WhatsApp
+                    </span>
+                    <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: 'var(--ink)' }}>
+                      Scan QR for {onboardingModal.senderName}
+                    </h2>
+                  </div>
                 </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setCreatedModal(null)}
-                style={{ background: 'transparent', border: 'none', color: 'var(--mute)', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--mute)' }}>
-              Copy your scoped API key below. For security, Numa hashes this key and{' '}
-              <strong style={{ color: 'var(--ink)' }}>will never show it again</strong>.
-            </p>
-
-            {/* Sender ID */}
-            <div>
-              <div style={{ fontSize: 12, color: 'var(--mute)', marginBottom: 4 }}>Sender ID</div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <code
-                  style={{
-                    flex: 1,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    background: 'var(--canvas)',
-                    border: '1px solid var(--hairline)',
-                    fontSize: 12.5,
-                    color: 'var(--charcoal)',
-                    wordBreak: 'break-all',
-                  }}
-                >
-                  {createdModal.senderId}
-                </code>
                 <button
                   type="button"
-                  className="rc-btn-tertiary"
-                  onClick={() => void copyValue('sender', createdModal.senderId)}
+                  aria-label="Close modal"
+                  onClick={() => setOnboardingModal(null)}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--mute)', cursor: 'pointer' }}
                 >
-                  {copiedField === 'sender' ? <Check size={14} /> : <Copy size={14} />}
+                  <X size={18} />
                 </button>
               </div>
-            </div>
 
-            {/* One-Time API Key */}
-            <div>
-              <div style={{ fontSize: 12, color: 'var(--mute)', marginBottom: 4 }}>
-                API Key (Shown Once)
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <code
+              {modalConnected ? (
+                <div
                   style={{
-                    flex: 1,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    background: 'var(--canvas)',
-                    border: '1px solid var(--hairline-strong)',
-                    fontSize: 12.5,
-                    color: 'var(--accent-green)',
-                    wordBreak: 'break-all',
+                    padding: 20,
+                    borderRadius: 10,
+                    background: 'rgba(89, 212, 153, 0.08)',
+                    border: '1px solid rgba(89, 212, 153, 0.3)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 8,
+                    textAlign: 'center',
                   }}
                 >
-                  {createdModal.rawKey}
-                </code>
+                  <CheckCircle2 size={36} color="var(--accent-green)" />
+                  <div style={{ color: 'var(--ink)', fontWeight: 600, fontSize: 16 }}>
+                    WhatsApp Connected!
+                  </div>
+                  <div style={{ color: 'var(--mute)', fontSize: 13 }}>
+                    {modalSender?.phone_number ?? 'Linked Devices pairing succeeded.'}
+                  </div>
+                </div>
+              ) : modalQr ? (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                  <img
+                    src={modalQr}
+                    alt={`QR for ${onboardingModal.senderName}`}
+                    width={220}
+                    height={220}
+                    style={{ borderRadius: 10, background: '#fff', padding: 10 }}
+                  />
+                  <div style={{ fontSize: 13, color: 'var(--mute)', textAlign: 'center' }}>
+                    Open <strong>WhatsApp → Settings → Linked Devices → Link a Device</strong> and scan this code.
+                  </div>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: 24,
+                    borderRadius: 10,
+                    background: 'var(--surface-elevated)',
+                    border: '1px solid var(--hairline)',
+                    textAlign: 'center',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 14, color: 'var(--ink)' }}>
+                    Waiting for worker to generate QR code...
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--mute)' }}>
+                    Status: <code>{modalSender?.connection_status ?? 'pairing_required'}</code>
+                    {modalSender?.last_error ? ` — ${modalSender.last_error}` : ''}
+                  </div>
+                  <button
+                    type="button"
+                    className="rc-btn-tertiary"
+                    onClick={() => void handleAction(onboardingModal.senderId, 'connect')}
+                  >
+                    <RefreshCw size={14} />
+                    Request QR Again
+                  </button>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="rc-btn-secondary"
+                  onClick={() => setOnboardingModal(null)}
+                >
+                  Close
+                </button>
+                {onboardingModal.rawKey ? (
+                  <button
+                    type="button"
+                    className="rc-btn-primary"
+                    onClick={() =>
+                      setOnboardingModal((prev) => (prev ? { ...prev, step: 'apikey' } : null))
+                    }
+                  >
+                    {modalConnected ? 'Next: Save API Key' : 'Skip / Next: API Key'}{' '}
+                    <ArrowRight size={14} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="rc-btn-primary"
+                    disabled={!modalConnected}
+                    onClick={() => setOnboardingModal(null)}
+                  >
+                    Done
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div
+              className="rc-card"
+              style={{
+                maxWidth: 500,
+                width: '100%',
+                borderColor: 'var(--hairline-strong)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 16,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <ClayIcon icon={KeyRound} tone="green" size="md" />
+                  <div>
+                    <span className="rc-badge rc-badge-green" style={{ marginBottom: 4 }}>
+                      Step 2 of 3 • Save Credentials
+                    </span>
+                    <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: 'var(--ink)' }}>
+                      API Key for {onboardingModal.senderName}
+                    </h2>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close modal"
+                  onClick={() => setOnboardingModal(null)}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--mute)', cursor: 'pointer' }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--mute)' }}>
+                Copy your scoped API key below. For security, Numa hashes this key and{' '}
+                <strong style={{ color: 'var(--ink)' }}>will never show it again</strong>.
+              </p>
+
+              <div>
+                <div style={{ fontSize: 12, color: 'var(--mute)', marginBottom: 4 }}>Sender ID</div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <code
+                    style={{
+                      flex: 1,
+                      padding: '8px 10px',
+                      borderRadius: 6,
+                      background: 'var(--canvas)',
+                      border: '1px solid var(--hairline)',
+                      fontSize: 12.5,
+                      color: 'var(--charcoal)',
+                      wordBreak: 'break-all',
+                    }}
+                  >
+                    {onboardingModal.senderId}
+                  </code>
+                  <button
+                    type="button"
+                    className="rc-btn-tertiary"
+                    onClick={() => void copyValue('sender', onboardingModal.senderId)}
+                  >
+                    {copiedField === 'sender' ? <Check size={14} /> : <Copy size={14} />}
+                  </button>
+                </div>
+              </div>
+
+              {onboardingModal.rawKey && (
+                <div>
+                  <div style={{ fontSize: 12, color: 'var(--mute)', marginBottom: 4 }}>
+                    API Key (Shown Once)
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <code
+                      style={{
+                        flex: 1,
+                        padding: '8px 10px',
+                        borderRadius: 6,
+                        background: 'var(--canvas)',
+                        border: '1px solid var(--hairline-strong)',
+                        fontSize: 12.5,
+                        color: 'var(--accent-green)',
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      {onboardingModal.rawKey}
+                    </code>
+                    <button
+                      type="button"
+                      className="rc-btn-primary"
+                      onClick={() => void copyValue('key', onboardingModal.rawKey!)}
+                    >
+                      {copiedField === 'key' ? <Check size={14} /> : <Copy size={14} />}
+                      {copiedField === 'key' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 13.5,
+                  color: 'var(--body)',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={confirmedCopied}
+                  onChange={(e) => setConfirmedCopied(e.target.checked)}
+                />
+                I have copied and safely stored my API key.
+              </label>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button
+                  type="button"
+                  className="rc-btn-secondary"
+                  onClick={() => setOnboardingModal(null)}
+                >
+                  Stay on Senders
+                </button>
                 <button
                   type="button"
                   className="rc-btn-primary"
-                  onClick={() => void copyValue('key', createdModal.rawKey)}
+                  disabled={!confirmedCopied}
+                  onClick={() => {
+                    const sid = onboardingModal.senderId;
+                    setOnboardingModal(null);
+                    router.push(`/webhooks?onboarding=1&sender_id=${sid}`);
+                  }}
                 >
-                  {copiedField === 'key' ? <Check size={14} /> : <Copy size={14} />}
-                  {copiedField === 'key' ? 'Copied' : 'Copy'}
+                  Continue to Webhooks <ArrowRight size={14} />
                 </button>
               </div>
             </div>
-
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: 13.5,
-                color: 'var(--body)',
-                cursor: 'pointer',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={confirmedCopied}
-                onChange={(e) => setConfirmedCopied(e.target.checked)}
-              />
-              I have copied and safely stored my API key.
-            </label>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button
-                type="button"
-                className="rc-btn-secondary"
-                onClick={() => setCreatedModal(null)}
-              >
-                Stay on Senders
-              </button>
-              <button
-                type="button"
-                className="rc-btn-primary"
-                disabled={!confirmedCopied}
-                onClick={() => {
-                  const sid = createdModal.senderId;
-                  setCreatedModal(null);
-                  router.push(`/webhooks?onboarding=1&sender_id=${sid}`);
-                }}
-              >
-                Continue to Webhooks <ArrowRight size={14} />
-              </button>
-            </div>
-          </div>
+          )}
         </div>
       )}
     </DashboardShell>
