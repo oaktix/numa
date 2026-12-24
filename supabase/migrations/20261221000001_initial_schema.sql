@@ -330,7 +330,9 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
 BEGIN
-  RETURN QUERY SELECT * FROM pgmq.read(p_queue_name, p_vt, p_qty);
+  RETURN QUERY
+  SELECT r.msg_id, r.read_ct, r.enqueued_at, r.vt, r.message
+  FROM pgmq.read(p_queue_name, p_vt, p_qty) AS r;
 END;
 $$;
 
