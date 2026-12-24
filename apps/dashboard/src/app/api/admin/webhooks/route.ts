@@ -7,7 +7,7 @@ import {
   generateWebhookSecret,
 } from '@numa/database';
 import { createWebhookEndpointSchema } from '@numa/validation';
-import { requireAdminUser } from '@/lib/admin-auth';
+import { extractErrorMessage, requireAdminUser } from '@/lib/admin-auth';
 import { isLocalDemoMode } from '@/lib/demo-mode';
 
 export async function GET(request: Request) {
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
       deliveries: deliveries ?? [],
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Error';
+    const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
   }
 }
@@ -129,7 +129,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ endpoint, signingSecret: secret }, { status: 201 });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Error';
+    const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
   }
 }

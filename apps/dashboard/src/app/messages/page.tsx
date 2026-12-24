@@ -140,7 +140,8 @@ export default function MessagesPage() {
       ]);
 
       if (!msgRes.ok) {
-        setError(`Unable to load chats (HTTP ${msgRes.status}).`);
+        const errJson = (await msgRes.json().catch(() => null)) as { error?: string } | null;
+        setError(errJson?.error ?? `Unable to load chats (HTTP ${msgRes.status}).`);
         return;
       }
       const msgJson = (await msgRes.json()) as { messages: MessageRow[] };

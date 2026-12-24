@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient, generateApiKey, writeAuditLog } from '@numa/database';
-import { requireAdminUser } from '@/lib/admin-auth';
+import { extractErrorMessage, requireAdminUser } from '@/lib/admin-auth';
 import { isLocalDemoMode } from '@/lib/demo-mode';
 
 export async function GET(request: Request) {
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     ]);
     return NextResponse.json({ applications: apps ?? [], apiKeys: keys ?? [] });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Error';
+    const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
   }
 }
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ apiKey: keyRow, rawKey }, { status: 201 });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Error';
+    const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
   }
 }
@@ -111,7 +111,7 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Error';
+    const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
   }
 }

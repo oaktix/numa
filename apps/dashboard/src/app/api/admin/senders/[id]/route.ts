@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient, writeAuditLog } from '@numa/database';
-import { callWorkerInternal, requireAdminUser } from '@/lib/admin-auth';
+import { callWorkerInternal, extractErrorMessage, requireAdminUser } from '@/lib/admin-auth';
 import { isLocalDemoMode } from '@/lib/demo-mode';
 
 export async function PATCH(
@@ -59,7 +59,7 @@ export async function PATCH(
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Error';
+    const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
   }
 }
@@ -96,7 +96,7 @@ export async function DELETE(
 
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Error';
+    const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
   }
 }

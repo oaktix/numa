@@ -51,7 +51,8 @@ function WebhooksContent() {
         headers: { Authorization: `Bearer ${t}` },
       });
       if (!res.ok) {
-        setError(`Unable to load webhooks (HTTP ${res.status}).`);
+        const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(errJson?.error ?? `Unable to load webhooks (HTTP ${res.status}).`);
         return;
       }
       const json = (await res.json()) as {

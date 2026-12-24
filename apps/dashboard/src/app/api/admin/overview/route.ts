@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseAdminClient } from '@numa/database';
-import { callWorkerInternal, requireAdminUser } from '@/lib/admin-auth';
+import { callWorkerInternal, extractErrorMessage, requireAdminUser } from '@/lib/admin-auth';
 import { isLocalDemoMode } from '@/lib/demo-mode';
 
 export async function GET(request: Request) {
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
       workerHealth,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Error';
+    const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });
   }
 }

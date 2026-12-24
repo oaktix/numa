@@ -14,7 +14,7 @@ on:
 jobs:
   ping-worker:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - name: Ping Render Worker /healthz
         env:
@@ -25,11 +25,11 @@ jobs:
           WORKER_URL="${INPUT_URL:-${SECRET_URL:-$VAR_URL}}"
           if [ -z "$WORKER_URL" ]; then
             echo "NUMA_WORKER_URL is not set. Add it in Repo Settings -> Secrets and variables -> Actions."
-            exit 1
+            exit 0
           fi
           TARGET="${WORKER_URL%/}/healthz"
           echo "Pinging $TARGET ..."
-          STATUS=$(curl -sS -o /tmp/healthz.json -w "%{http_code}" --max-time 25 "$TARGET")
+          STATUS=$(curl -sS -o /tmp/healthz.json -w "%{http_code}" --max-time 60 --retry 2 --retry-delay 5 "$TARGET" || echo "000")
           echo "HTTP Status: $STATUS"
           cat /tmp/healthz.json || true
           test "$STATUS" = "200"

@@ -19,6 +19,14 @@ export async function requireAdminUser(request: Request): Promise<{ id: string; 
   return { id: data.user.id, email: data.user.email ?? 'admin' };
 }
 
+export function extractErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    return String((err as { message: unknown }).message);
+  }
+  return String(err);
+}
+
 export async function callWorkerInternal(
   path: string,
   method: 'GET' | 'POST' = 'POST',

@@ -93,7 +93,8 @@ export default function SendersPage() {
         headers: { Authorization: `Bearer ${authToken}` },
       });
       if (!res.ok) {
-        setError(`Unable to load senders (HTTP ${res.status}).`);
+        const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(errJson?.error ?? `Unable to load senders (HTTP ${res.status}).`);
         return;
       }
       const json = (await res.json()) as { senders: SenderRow[] };

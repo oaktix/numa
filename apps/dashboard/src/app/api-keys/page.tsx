@@ -32,7 +32,8 @@ export default function ApiKeysPage() {
         headers: { Authorization: `Bearer ${t}` },
       });
       if (!res.ok) {
-        setError(`Failed to load API keys (HTTP ${res.status}).`);
+        const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(errJson?.error ?? `Failed to load API keys (HTTP ${res.status}).`);
         return;
       }
       const json = (await res.json()) as { apiKeys: ApiKeyRow[] };
