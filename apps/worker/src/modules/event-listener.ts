@@ -54,9 +54,15 @@ export class EventListener {
           recipient: msg.from,
           direction: 'inbound',
           message_type: msg.messageType,
-          content: { text: msg.text ?? null },
+          content: {
+            text: msg.text ?? null,
+            chatName: msg.chatName ?? null,
+            phoneNumber: msg.phoneNumber ?? null,
+            participantName: msg.participantName ?? null,
+          },
           status: 'delivered',
           external_message_id: msg.externalMessageId || null,
+          created_at: msg.receivedAt,
         })
         .select('id')
         .maybeSingle();
@@ -67,13 +73,21 @@ export class EventListener {
       await this.db.from('message_events').insert({
         message_id: inserted.id,
         event_type: 'message.received',
-        event_payload: { from: msg.from, external_message_id: msg.externalMessageId },
+        event_payload: {
+          from: msg.from,
+          chat_name: msg.chatName ?? null,
+          phone_number: msg.phoneNumber ?? null,
+          external_message_id: msg.externalMessageId,
+        },
       });
 
       await dispatchWebhookEvent(this.db, null, 'message.received', {
         message_id: inserted.id,
         sender_id: msg.senderId,
         from: msg.from,
+        chat_name: msg.chatName ?? null,
+        phone_number: msg.phoneNumber ?? null,
+        participant_name: msg.participantName ?? null,
         message_type: msg.messageType,
         text: msg.text ?? null,
       });

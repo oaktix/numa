@@ -22,10 +22,16 @@ export async function GET(request: Request) {
       .from('messages')
       .select('id, sender_id, recipient, direction, status, content, created_at')
       .order('created_at', { ascending: false })
-      .limit(200);
+      .limit(500);
     if (error) throw error;
 
-    return NextResponse.json({ messages: data ?? [] });
+    // Strictly return only 1:1 chats and groups (filter out any legacy @newsletter or status@broadcast rows)
+    const filtered = (data ?? []).filter((m) => {
+      const r = String(m.recipient ?? '');
+      return !r.includes('@newsletter') && !r.includes('@broadcast');
+    });
+
+    return NextResponse.json({ messages: filtered });
   } catch (err) {
     const msg = extractErrorMessage(err);
     return NextResponse.json({ error: msg }, { status: msg === 'Unauthorized' ? 401 : 500 });

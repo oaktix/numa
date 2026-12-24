@@ -57,6 +57,8 @@ function extractTextFromMessage(msg: WAMessage): string | undefined {
 export class BaileysProvider implements WhatsAppProvider {
   private readonly sessions = new Map<string, SenderSession>();
   private readonly groupSubjectCache = new Map<string, string>();
+  private readonly contactNameCache = new Map<string, string>();
+  private readonly lidToPhoneCache = new Map<string, string>();
   private cachedVersion: { version: [number, number, number]; fetchedAt: number } | null = null;
   private readonly incomingHandlers = new Set<IncomingMessageHandler>();
   private readonly connectionHandlers = new Set<ConnectionUpdateHandler>();
@@ -276,23 +278,87 @@ export class BaileysProvider implements WhatsAppProvider {
         }
       });
 
+      sock.ev.on('contacts.upsert', (contacts) => {
+        for (const c of contacts) {
+          const name = c.name || c.verifiedName || c.notify;
+          if (c.id && name) this.contactNameCache.set(c.id, name);
+          const lid = (c as { lid?: string }).lid;
+          if (lid && name) this.contactNameCache.set(lid, name);
+          if (lid && c.id?.endsWith('@s.whatsapp.net')) {
+            this.lidToPhoneCache.set(lid, `+${c.id.split('@')[0].split(':')[0]}`);
+          }
+        }
+      });
+
+      sock.ev.on('contacts.update', (contacts) => {
+        for (const c of contacts) {
+          const name = c.name || c.verifiedName || c.notify;
+          if (c.id && name) this.contactNameCache.set(c.id, name);
+          const lid = (c as { lid?: string }).lid;
+          if (lid && name) this.contactNameCache.set(lid, name);
+        }
+      });
+
+      sock.ev.on('groups.upsert', (groups) => {
+        for (const g of groups) {
+          if (g.id && g.subject) this.groupSubjectCache.set(g.id, g.subject);
+        }
+      });
+
+      sock.ev.on('chats.upsert', (chats) => {
+        for (const ch of chats) {
+          if (ch.id?.endsWith('@g.us') && ch.name) {
+            this.groupSubjectCache.set(ch.id, ch.name);
+          } else if (ch.id && ch.name) {
+            this.contactNameCache.set(ch.id, ch.name);
+          }
+        }
+      });
+
       sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify') return;
+        if (type !== 'notify' && type !== 'append') return;
+        const tenMinutesAgoMs = Date.now() - 10 * 60 * 1000;
+
         for (const msg of messages) {
           try {
             if (msg.key.fromMe) continue;
-            const remoteJid = msg.key.remoteJid ?? 'unknown';
+            const remoteJid = msg.key.remoteJid ?? '';
+
+            // Strictly allow only 1:1 chats (@s.whatsapp.net, @lid) and groups (@g.us).
+            // Drops WhatsApp Channels (@newsletter), Statuses (status@broadcast), and broadcasts.
+            const isGroup = remoteJid.endsWith('@g.us');
+            const isDirect =
+              remoteJid.endsWith('@s.whatsapp.net') || remoteJid.endsWith('@lid');
+            if (!isGroup && !isDirect) continue;
+
+            // Skip empty protocol/stub messages with no user-visible content
+            const text = extractTextFromMessage(msg);
+            if (!text && !msg.message?.imageMessage && !msg.message?.videoMessage && !msg.message?.documentMessage && !msg.message?.audioMessage) {
+              continue;
+            }
+
+            const tsRaw = Number(msg.messageTimestamp ?? 0);
+            const msgTimeMs = tsRaw > 0 ? tsRaw * 1000 : Date.now();
+            if (type === 'append' && msgTimeMs < tenMinutesAgoMs) {
+              continue;
+            }
+
             const altJid = (msg.key as { remoteJidAlt?: string }).remoteJidAlt;
             const phoneJid = remoteJid.endsWith('@s.whatsapp.net')
               ? remoteJid
               : altJid?.endsWith('@s.whatsapp.net')
                 ? altJid
                 : undefined;
-            const phoneNumber = phoneJid ? `+${phoneJid.split('@')[0].split(':')[0]}` : undefined;
+            const phoneNumber = phoneJid
+              ? `+${phoneJid.split('@')[0].split(':')[0]}`
+              : this.lidToPhoneCache.get(remoteJid);
 
-            const isGroup = remoteJid.endsWith('@g.us');
-            let chatName: string | undefined = isGroup ? undefined : (msg.pushName ?? undefined);
-            const participantName: string | undefined = isGroup ? (msg.pushName ?? undefined) : undefined;
+            if (remoteJid.endsWith('@lid') && phoneNumber) {
+              this.lidToPhoneCache.set(remoteJid, phoneNumber);
+            }
+
+            let chatName: string | undefined;
+            let participantName: string | undefined;
 
             if (isGroup) {
               const cached = this.groupSubjectCache.get(remoteJid);
@@ -309,9 +375,19 @@ export class BaileysProvider implements WhatsAppProvider {
                   // Fallback if group metadata fetch fails
                 }
               }
+              const participantJid = msg.key.participant ?? '';
+              participantName =
+                (participantJid ? this.contactNameCache.get(participantJid) : undefined) ??
+                msg.pushName ??
+                undefined;
+            } else {
+              chatName =
+                this.contactNameCache.get(remoteJid) ??
+                (phoneJid ? this.contactNameCache.get(phoneJid) : undefined) ??
+                msg.pushName ??
+                undefined;
             }
 
-            const text = extractTextFromMessage(msg);
             const event = {
               senderId,
               externalMessageId: msg.key.id ?? '',
@@ -321,14 +397,14 @@ export class BaileysProvider implements WhatsAppProvider {
               participantName,
               messageType: (text ? 'text' : 'unknown') as 'text' | 'unknown',
               text,
-              receivedAt: new Date().toISOString(),
+              receivedAt: new Date(msgTimeMs).toISOString(),
               raw: msg,
             };
             for (const handler of this.incomingHandlers) {
               await handler(event);
             }
-          } catch (err) {
-            this.emitConnectionError(senderId, err);
+          } catch {
+            // Isolate per-message errors so one message never breaks the session listener
           }
         }
       });
