@@ -80,6 +80,19 @@ export class EventListener {
     });
 
     this.provider.onIncomingMessage(async (msg) => {
+      const isFromMe = Boolean(msg.fromMe);
+
+      // If this is an echo of a message already sent via Numa API/dashboard, skip inserting a duplicate
+      if (isFromMe && msg.externalMessageId) {
+        const { data: existing } = await this.db
+          .from('messages')
+          .select('id')
+          .eq('sender_id', msg.senderId)
+          .eq('external_message_id', msg.externalMessageId)
+          .maybeSingle();
+        if (existing) return;
+      }
+
       let mediaMeta: Record<string, unknown> | null = null;
 
       if (msg.media?.buffer) {
@@ -115,12 +128,15 @@ export class EventListener {
         }
       }
 
+      const direction = isFromMe ? 'outbound' : 'inbound';
+      const status = isFromMe ? 'sent' : 'delivered';
+
       const { data: inserted, error } = await this.db
         .from('messages')
         .insert({
           sender_id: msg.senderId,
           recipient: msg.from,
-          direction: 'inbound',
+          direction,
           message_type: msg.messageType,
           content: {
             text: msg.text ?? null,
@@ -129,7 +145,7 @@ export class EventListener {
             participantName: msg.participantName ?? null,
             ...(mediaMeta ? { media: mediaMeta } : {}),
           },
-          status: 'delivered',
+          status,
           external_message_id: msg.externalMessageId || null,
           created_at: msg.receivedAt,
         })
@@ -138,17 +154,20 @@ export class EventListener {
 
       if (error) {
         if (error.code !== '23505') {
-          console.error('[EventListener] Inbound message insert failed:', error);
+          console.error('[EventListener] Message insert failed:', error);
         }
         return;
       }
       if (!inserted) return;
 
+      const eventType = isFromMe ? 'message.sent' : 'message.received';
+
       await this.db.from('message_events').insert({
         message_id: inserted.id,
-        event_type: 'message.received',
+        event_type: eventType,
         event_payload: {
           from: msg.from,
+          from_me: isFromMe,
           chat_name: msg.chatName ?? null,
           phone_number: msg.phoneNumber ?? null,
           external_message_id: msg.externalMessageId,
@@ -156,10 +175,11 @@ export class EventListener {
         },
       });
 
-      await dispatchWebhookEvent(this.db, null, 'message.received', {
+      await dispatchWebhookEvent(this.db, null, eventType, {
         message_id: inserted.id,
         sender_id: msg.senderId,
         from: msg.from,
+        from_me: isFromMe,
         chat_name: msg.chatName ?? null,
         phone_number: msg.phoneNumber ?? null,
         participant_name: msg.participantName ?? null,

@@ -470,7 +470,7 @@ export class BaileysProvider implements WhatsAppProvider {
 
         for (const msg of messages) {
           try {
-            if (msg.key.fromMe) continue;
+            const fromMe = Boolean(msg.key.fromMe);
             const remoteJid = msg.key.remoteJid ?? '';
 
             const isGroup = remoteJid.endsWith('@g.us');
@@ -521,16 +521,17 @@ export class BaileysProvider implements WhatsAppProvider {
                 }
               }
               const participantJid = msg.key.participant ?? '';
-              participantName =
-                (participantJid ? this.contactNameCache.get(participantJid) : undefined) ??
-                msg.pushName ??
-                undefined;
+              participantName = fromMe
+                ? undefined
+                : ((participantJid ? this.contactNameCache.get(participantJid) : undefined) ??
+                  msg.pushName ??
+                  undefined);
             } else {
+              // For fromMe (sent from phone), msg.pushName is the sender's own name — only use cached recipient name
               chatName =
                 this.contactNameCache.get(remoteJid) ??
                 (phoneJid ? this.contactNameCache.get(phoneJid) : undefined) ??
-                msg.pushName ??
-                undefined;
+                (fromMe ? undefined : (msg.pushName ?? undefined));
             }
 
             let downloadedMedia:
@@ -571,6 +572,7 @@ export class BaileysProvider implements WhatsAppProvider {
             const event = {
               senderId,
               externalMessageId: msg.key.id ?? '',
+              fromMe,
               from: remoteJid,
               phoneNumber: isGroup ? undefined : phoneNumber,
               chatName,

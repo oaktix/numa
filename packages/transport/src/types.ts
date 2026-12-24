@@ -16,6 +16,7 @@ export interface OutboundMessageResult {
 export interface IncomingMessageEvent {
   senderId: string;
   externalMessageId: string;
+  fromMe?: boolean;
   from: string;
   phoneNumber?: string;
   chatName?: string;
