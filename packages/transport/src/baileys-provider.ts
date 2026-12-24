@@ -57,6 +57,7 @@ function extractTextFromMessage(msg: WAMessage): string | undefined {
 export class BaileysProvider implements WhatsAppProvider {
   private readonly sessions = new Map<string, SenderSession>();
   private readonly groupSubjectCache = new Map<string, string>();
+  private cachedVersion: { version: [number, number, number]; fetchedAt: number } | null = null;
   private readonly incomingHandlers = new Set<IncomingMessageHandler>();
   private readonly connectionHandlers = new Set<ConnectionUpdateHandler>();
   private readonly logger = pino({ level: 'silent' });
@@ -79,6 +80,10 @@ export class BaileysProvider implements WhatsAppProvider {
   }
 
   async createSession(senderId: string): Promise<void> {
+    const existing = this.sessions.get(senderId);
+    if (existing?.status === 'logged_out') {
+      await this.options.authStore.deleteSession(senderId);
+    }
     await this.startSocket(senderId);
   }
 
@@ -184,12 +189,21 @@ export class BaileysProvider implements WhatsAppProvider {
         this.options.masterKey,
       );
 
-      let version: [number, number, number] | undefined;
-      try {
-        const latest = await fetchLatestBaileysVersion();
-        version = latest.version;
-      } catch {
-        // Fallback to bundled version
+      let version: [number, number, number] | undefined = this.cachedVersion?.version;
+      const versionAgeMs = this.cachedVersion ? Date.now() - this.cachedVersion.fetchedAt : Infinity;
+      if (!version || versionAgeMs > 6 * 60 * 60 * 1000) {
+        try {
+          const latest = await Promise.race([
+            fetchLatestBaileysVersion(),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('version fetch timeout')), 2000),
+            ),
+          ]);
+          version = latest.version;
+          this.cachedVersion = { version, fetchedAt: Date.now() };
+        } catch {
+          // Fallback to bundled/cached version without delaying socket startup
+        }
       }
 
       const sock = this.socketFactory({
@@ -242,6 +256,7 @@ export class BaileysProvider implements WhatsAppProvider {
             )?.output?.statusCode;
 
             if (statusCode === DisconnectReason.loggedOut) {
+              await this.options.authStore.deleteSession(senderId).catch(() => {});
               this.updateStatus(senderId, 'logged_out', {
                 error: 'Session logged out from WhatsApp Linked Devices.',
               });

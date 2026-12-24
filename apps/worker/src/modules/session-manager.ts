@@ -75,6 +75,19 @@ export class SessionManager {
     if (!acquired) {
       throw new Error(`Sender ${senderId} is currently leased by another active worker.`);
     }
+
+    // If DB says this sender was logged_out, clear stale credentials so Baileys emits a fresh QR
+    const { data: senderRow } = await this.db
+      .from('senders')
+      .select('connection_status')
+      .eq('id', senderId)
+      .maybeSingle();
+
+    if (senderRow?.connection_status === 'logged_out') {
+      await this.db.from('wa_signal_keys').delete().eq('sender_id', senderId);
+      await this.db.from('wa_session_credentials').delete().eq('sender_id', senderId);
+    }
+
     this.activeSenders.add(senderId);
     await this.provider.createSession(senderId);
   }

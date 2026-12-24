@@ -133,9 +133,10 @@ export default function SendersPage() {
     void init();
   }, [refresh]);
 
-  // Poll every 2.5s while any sender is pairing/reconnecting or the QR modal is open
+  // Poll every 1s while waiting for QR, or 2.5s while pairing/reconnecting
   useEffect(() => {
     if (!token) return;
+    const isWaitingForModalQr = onboardingModal?.step === 'qr' && !qrImages[onboardingModal.senderId];
     const needsPoll =
       onboardingModal?.step === 'qr' ||
       senders.some((s) =>
@@ -143,6 +144,7 @@ export default function SendersPage() {
       );
     if (!needsPoll) return;
 
+    const intervalMs = isWaitingForModalQr ? 1000 : 2500;
     const timer = setInterval(() => {
       void fetch('/api/admin/senders', {
         headers: { Authorization: `Bearer ${token}` },
@@ -160,10 +162,10 @@ export default function SendersPage() {
           setQrImages(nextQrs);
         })
         .catch(() => {});
-    }, 2500);
+    }, intervalMs);
 
     return () => clearInterval(timer);
-  }, [token, senders, onboardingModal?.step]);
+  }, [token, senders, onboardingModal?.step, onboardingModal?.senderId, qrImages]);
 
   function skipTour() {
     setShowTour(false);
