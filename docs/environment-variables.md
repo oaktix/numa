@@ -30,3 +30,12 @@
 | `WORKER_ID` | Optional unique worker identifier (defaults to `render-<hostname>-<pid>`). |
 | `QUEUE_POLL_MIN_MS` | Minimum adaptive queue poll interval in ms (default `1000`). |
 | `QUEUE_POLL_MAX_MS` | Maximum adaptive queue poll interval in ms (default `10000`). |
+
+## 4. Cloudinary Media Storage (Optional — Recommended for Free-Tier)
+Set these on both **Render** and **Vercel** to store all inbound/outbound WhatsApp media on Cloudinary (including automatic `.ogg` → `.mp3` voice note transcoding) instead of using Supabase Storage quota.
+
+| Variable | Description |
+| :--- | :--- |
+| `CLOUDINARY_CLOUD_NAME` | Your Cloudinary Cloud Name. |
+| `CLOUDINARY_API_KEY` | Your Cloudinary API Key. |
+| `CLOUDINARY_API_SECRET` | Your Cloudinary API Secret. |

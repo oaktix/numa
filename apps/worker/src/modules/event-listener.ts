@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isCloudinaryConfigured, uploadToCloudinary } from '@numa/database';
 import type { WhatsAppProvider } from '@numa/transport';
 import { dispatchWebhookEvent } from './webhook-fanout.js';
 
@@ -97,31 +98,51 @@ export class EventListener {
 
       if (msg.media?.buffer) {
         try {
-          await this.ensureMediaBucket();
-          const ext = extFromMime(msg.media.mimeType);
-          const storagePath = `inbound/${msg.senderId}/${randomUUID()}.${ext}`;
-          const { error: uploadErr } = await this.db.storage
-            .from(MEDIA_BUCKET)
-            .upload(storagePath, msg.media.buffer, {
-              contentType: msg.media.mimeType.split(';')[0],
-              upsert: false,
-            });
-
-          if (!uploadErr) {
-            const { data: signed } = await this.db.storage
-              .from(MEDIA_BUCKET)
-              .createSignedUrl(storagePath, 60 * 60 * 24 * 7); // 7-day signed URL matching body retention
-            mediaMeta = {
-              type: msg.media.type,
-              path: storagePath,
-              url: signed?.signedUrl ?? null,
+          if (isCloudinaryConfigured()) {
+            const uploaded = await uploadToCloudinary(msg.media.buffer, {
               mimeType: msg.media.mimeType,
+              fileName: msg.media.fileName,
+              folder: `numa-media/inbound/${msg.senderId}`,
+              mediaType: msg.media.type,
+            });
+            mediaMeta = {
+              provider: 'cloudinary',
+              type: msg.media.type,
+              path: uploaded.publicId,
+              url: uploaded.url,
+              mimeType: msg.media.type === 'audio' ? 'audio/mpeg' : msg.media.mimeType,
               fileName: msg.media.fileName ?? null,
               caption: msg.media.caption ?? null,
-              fileSize: msg.media.fileSize ?? null,
+              fileSize: msg.media.fileSize ?? uploaded.bytes,
             };
           } else {
-            console.error('[EventListener] Media upload failed:', uploadErr.message);
+            await this.ensureMediaBucket();
+            const ext = extFromMime(msg.media.mimeType);
+            const storagePath = `inbound/${msg.senderId}/${randomUUID()}.${ext}`;
+            const { error: uploadErr } = await this.db.storage
+              .from(MEDIA_BUCKET)
+              .upload(storagePath, msg.media.buffer, {
+                contentType: msg.media.mimeType.split(';')[0],
+                upsert: false,
+              });
+
+            if (!uploadErr) {
+              const { data: signed } = await this.db.storage
+                .from(MEDIA_BUCKET)
+                .createSignedUrl(storagePath, 60 * 60 * 24 * 7);
+              mediaMeta = {
+                provider: 'supabase',
+                type: msg.media.type,
+                path: storagePath,
+                url: signed?.signedUrl ?? null,
+                mimeType: msg.media.mimeType,
+                fileName: msg.media.fileName ?? null,
+                caption: msg.media.caption ?? null,
+                fileSize: msg.media.fileSize ?? null,
+              };
+            } else {
+              console.error('[EventListener] Media upload failed:', uploadErr.message);
+            }
           }
         } catch (err) {
           console.error('[EventListener] Media storage error:', err);
