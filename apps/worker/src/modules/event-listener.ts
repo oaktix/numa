@@ -59,6 +59,12 @@ export class EventListener {
             chatName: msg.chatName ?? null,
             phoneNumber: msg.phoneNumber ?? null,
             participantName: msg.participantName ?? null,
+            mediaType: msg.mediaType ?? undefined,
+            mediaUrl: msg.mediaUrl ?? undefined,
+            mimeType: msg.mimeType ?? undefined,
+            fileName: msg.fileName ?? undefined,
+            caption: msg.caption ?? undefined,
+            fileSize: msg.fileSize ?? undefined,
           },
           status: 'delivered',
           external_message_id: msg.externalMessageId || null,
@@ -83,6 +89,11 @@ export class EventListener {
           chat_name: msg.chatName ?? null,
           phone_number: msg.phoneNumber ?? null,
           external_message_id: msg.externalMessageId,
+          message_type: msg.messageType,
+          media_type: msg.mediaType ?? null,
+          media_url: msg.mediaUrl ?? null,
+          file_name: msg.fileName ?? null,
+          caption: msg.caption ?? null,
         },
       });
 
@@ -95,6 +106,12 @@ export class EventListener {
         participant_name: msg.participantName ?? null,
         message_type: msg.messageType,
         text: msg.text ?? null,
+        media_type: msg.mediaType ?? null,
+        media_url: msg.mediaUrl ?? null,
+        mime_type: msg.mimeType ?? null,
+        file_name: msg.fileName ?? null,
+        caption: msg.caption ?? null,
+        file_size: msg.fileSize ?? null,
       });
     });
   }
