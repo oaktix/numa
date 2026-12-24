@@ -63,15 +63,23 @@ export class NumaMcpClient {
   sendMessage(params: {
     sender_id: string;
     to: string;
-    text: string;
+    type?: 'text' | 'image' | 'video' | 'audio' | 'document';
+    text?: string;
+    media_url?: string;
+    caption?: string;
+    file_name?: string;
     idempotency_key?: string;
     metadata?: Record<string, unknown>;
   }) {
+    const msgType = params.type ?? 'text';
     return this.request<Record<string, unknown>>('POST', '/api/v1/messages', {
       sender_id: params.sender_id,
       to: params.to,
-      type: 'text',
-      text: params.text,
+      type: msgType,
+      ...(params.text ? { text: params.text } : {}),
+      ...(params.media_url ? { media_url: params.media_url } : {}),
+      ...(params.caption ? { caption: params.caption } : {}),
+      ...(params.file_name ? { file_name: params.file_name } : {}),
       ...(params.idempotency_key ? { idempotency_key: params.idempotency_key } : {}),
       ...(params.metadata ? { metadata: params.metadata } : {}),
     });

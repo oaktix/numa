@@ -479,8 +479,10 @@ export default function DocsPage() {
                     <tbody>
                       <tr><td><code>sender_id</code></td><td>UUID</td><td><span className="rc-badge rc-badge-red">Required</span></td><td style={{ color: 'var(--mute)' }}>The connected WhatsApp sender UUID to send from. No default fallback.</td></tr>
                       <tr><td><code>to</code></td><td>String</td><td><span className="rc-badge rc-badge-red">Required</span></td><td style={{ color: 'var(--mute)' }}>Recipient phone number in E.164 format (e.g. <code>+2348012345678</code>).</td></tr>
-                      <tr><td><code>type</code></td><td>String</td><td><span className="rc-badge rc-badge-red">Required</span></td><td style={{ color: 'var(--mute)' }}>Currently <code>&quot;text&quot;</code>. Media types deferred to later phase.</td></tr>
-                      <tr><td><code>text</code></td><td>String</td><td><span className="rc-badge rc-badge-red">Required</span></td><td style={{ color: 'var(--mute)' }}>Message body (1 to 4,096 characters).</td></tr>
+                      <tr><td><code>type</code></td><td>String</td><td><span className="rc-badge rc-badge-red">Required</span></td><td style={{ color: 'var(--mute)' }}><code>&quot;text&quot;</code>, <code>&quot;image&quot;</code>, <code>&quot;video&quot;</code>, <code>&quot;audio&quot;</code>, or <code>&quot;document&quot;</code>.</td></tr>
+                      <tr><td><code>text</code></td><td>String</td><td><span className="rc-badge">Conditional</span></td><td style={{ color: 'var(--mute)' }}>Message body (1 to 4,096 chars). Required when <code>type=&quot;text&quot;</code>.</td></tr>
+                      <tr><td><code>media_url</code></td><td>URL</td><td><span className="rc-badge">Conditional</span></td><td style={{ color: 'var(--mute)' }}>Public or signed URL (e.g. from <code>POST /api/v1/media</code>). Required for media types.</td></tr>
+                      <tr><td><code>caption</code></td><td>String</td><td><span className="rc-badge">Optional</span></td><td style={{ color: 'var(--mute)' }}>Optional caption for image, video, or document messages.</td></tr>
                       <tr><td><code>idempotency_key</code></td><td>String</td><td><span className="rc-badge">Optional</span></td><td style={{ color: 'var(--mute)' }}>Unique key (e.g. invoice ID) preventing duplicate sends on network retries.</td></tr>
                       <tr><td><code>metadata</code></td><td>Object</td><td><span className="rc-badge">Optional</span></td><td style={{ color: 'var(--mute)' }}>Arbitrary JSON metadata stored alongside the message.</td></tr>
                     </tbody>
@@ -505,7 +507,9 @@ export default function DocsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr><td><span className="rc-badge rc-badge-blue">POST</span></td><td><code>/api/v1/messages</code></td><td style={{ color: 'var(--mute)' }}>Queue an outbound WhatsApp text message.</td></tr>
+                      <tr><td><span className="rc-badge rc-badge-blue">POST</span></td><td><code>/api/v1/messages</code></td><td style={{ color: 'var(--mute)' }}>Queue an outbound WhatsApp text or media message.</td></tr>
+                      <tr><td><span className="rc-badge rc-badge-blue">POST</span></td><td><code>/api/v1/media</code></td><td style={{ color: 'var(--mute)' }}>Upload a file (<code>multipart/form-data</code>) and get a signed <code>media_url</code>.</td></tr>
+                      <tr><td><span className="rc-badge rc-badge-green">GET</span></td><td><code>/api/v1/media?path=...</code></td><td style={{ color: 'var(--mute)' }}>Get a fresh signed download URL for an inbound or outbound media path.</td></tr>
                       <tr><td><span className="rc-badge rc-badge-green">GET</span></td><td><code>/api/v1/messages</code></td><td style={{ color: 'var(--mute)' }}>List messages for your app (supports <code>?limit=50&amp;offset=0</code>).</td></tr>
                       <tr><td><span className="rc-badge rc-badge-green">GET</span></td><td><code>/api/v1/messages/:id</code></td><td style={{ color: 'var(--mute)' }}>Retrieve status and error details for a specific message.</td></tr>
                       <tr><td><span className="rc-badge rc-badge-green">GET</span></td><td><code>/api/v1/senders</code></td><td style={{ color: 'var(--mute)' }}>List WhatsApp numbers your API key is permitted to use.</td></tr>

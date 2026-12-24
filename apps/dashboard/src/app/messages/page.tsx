@@ -48,6 +48,14 @@ interface MessageRow {
     mediaUrl?: string;
     mimeType?: string;
     fileName?: string;
+    media?: {
+      type?: 'image' | 'video' | 'audio' | 'document';
+      url?: string | null;
+      path?: string | null;
+      mimeType?: string | null;
+      fileName?: string | null;
+      caption?: string | null;
+    };
     caption?: string;
     fileSize?: number;
   };
@@ -405,9 +413,39 @@ export default function MessagesPage() {
     let mimeType = '';
     let fileName = '';
     if (attachFile) {
-      mediaUrl = await fileToDataUrl(attachFile);
-      mimeType = attachFile.type;
-      fileName = attachFile.name;
+      const token = await getAdminAccessToken();
+      if (!token) {
+        setError('Please sign in at /login to upload media.');
+        return;
+      }
+      setSending(true);
+      try {
+        const form = new FormData();
+        form.append('file', attachFile);
+        const upRes = await fetch('/api/admin/media', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: form,
+        });
+        const upJson = (await upRes.json()) as {
+          url?: string;
+          mime_type?: string;
+          file_name?: string;
+          error?: string;
+        };
+        if (!upRes.ok || !upJson.url) {
+          setError(upJson.error ?? 'Failed to upload attachment.');
+          setSending(false);
+          return;
+        }
+        mediaUrl = upJson.url;
+        mimeType = upJson.mime_type || attachFile.type;
+        fileName = upJson.file_name || attachFile.name;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to upload attachment.');
+        setSending(false);
+        return;
+      }
     }
 
     const media = attachFile
@@ -755,10 +793,10 @@ export default function MessagesPage() {
                             )}
                             {(() => {
                               const content = m.content ?? {};
-                              const mediaType = content.mediaType;
-                              const mediaUrl = content.mediaUrl;
-                              const fileName = content.fileName;
-                              const caption = content.caption;
+                              const mediaType = content.media?.type ?? content.mediaType;
+                              const mediaUrl = content.media?.url ?? content.mediaUrl ?? undefined;
+                              const fileName = content.media?.fileName ?? content.fileName ?? undefined;
+                              const caption = content.media?.caption ?? content.caption ?? undefined;
 
                               if (mediaType === 'image' && mediaUrl) {
                                 return (

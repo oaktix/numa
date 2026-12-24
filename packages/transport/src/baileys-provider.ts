@@ -1,18 +1,19 @@
 import makeWASocket, {
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
+  type AnyMessageContent,
   type WASocket,
   type WAMessage,
 } from 'baileys';
 import pino from 'pino';
-import type { ConnectionStatus } from '@numa/shared';
+import type { ConnectionStatus, MessageType } from '@numa/shared';
 import { type DatabaseAuthStore, useDatabaseAuthState } from './auth-store.js';
 import type {
   ConnectionUpdateHandler,
   IncomingMessageHandler,
   MediaPayload,
-  MessageType,
   OutboundMessageResult,
   PairingChallenge,
   WhatsAppProvider,
@@ -92,123 +93,56 @@ function extractTextFromMessage(msg: WAMessage): string | undefined {
   return undefined;
 }
 
-function extractMediaFromMessage(
-  msg: WAMessage,
-): {
-  messageType: MessageType;
-  mediaUrl?: string;
-  mimeType?: string;
+function detectMediaMetadata(msg: WAMessage): {
+  type: 'image' | 'video' | 'audio' | 'document';
+  mimeType: string;
   fileName?: string;
   caption?: string;
   fileSize?: number;
 } | null {
-  const m = unwrapMessageContent(msg.message) as Record<string, unknown>;
+  const m = unwrapMessageContent(msg.message);
   if (!m) return null;
 
-  // Image
-  if ((m as { imageMessage?: unknown }).imageMessage) {
-    const img = (m as { imageMessage: Record<string, unknown> }).imageMessage;
+  if (m.imageMessage) {
     return {
-      messageType: 'image' as MessageType,
-      mediaUrl: (img.url ?? undefined) as string | undefined,
-      mimeType: (img.mimetype ?? undefined) as string | undefined,
-      fileName: (img.fileName ?? undefined) as string | undefined,
-      caption: (img.caption ?? undefined) as string | undefined,
-      fileSize: (img.fileLength as number | undefined) ?? undefined,
+      type: 'image',
+      mimeType: m.imageMessage.mimetype || 'image/jpeg',
+      caption: m.imageMessage.caption ?? undefined,
+      fileSize: m.imageMessage.fileLength ? Number(m.imageMessage.fileLength) : undefined,
     };
   }
-
-  // Video
-  if ((m as { videoMessage?: unknown }).videoMessage) {
-    const vid = (m as { videoMessage: Record<string, unknown> }).videoMessage;
+  if (m.videoMessage) {
     return {
-      messageType: 'video' as MessageType,
-      mediaUrl: (vid.url ?? undefined) as string | undefined,
-      mimeType: (vid.mimetype ?? undefined) as string | undefined,
-      fileName: (vid.fileName ?? undefined) as string | undefined,
-      caption: (vid.caption ?? undefined) as string | undefined,
-      fileSize: (vid.fileLength as number | undefined) ?? undefined,
+      type: 'video',
+      mimeType: m.videoMessage.mimetype || 'video/mp4',
+      caption: m.videoMessage.caption ?? undefined,
+      fileSize: m.videoMessage.fileLength ? Number(m.videoMessage.fileLength) : undefined,
     };
   }
-
-  // Audio
-  if ((m as { audioMessage?: unknown }).audioMessage) {
-    const aud = (m as { audioMessage: Record<string, unknown> }).audioMessage;
+  if (m.audioMessage) {
     return {
-      messageType: 'audio' as MessageType,
-      mediaUrl: (aud.url ?? undefined) as string | undefined,
-      mimeType: (aud.mimetype ?? undefined) as string | undefined,
-      fileName: (aud.fileName ?? undefined) as string | undefined,
-      caption: undefined,
-      fileSize: (aud.fileLength as number | undefined) ?? undefined,
+      type: 'audio',
+      mimeType: m.audioMessage.mimetype || 'audio/ogg; codecs=opus',
+      fileSize: m.audioMessage.fileLength ? Number(m.audioMessage.fileLength) : undefined,
     };
   }
-
-  // Document
-  if ((m as { documentMessage?: unknown }).documentMessage) {
-    const doc = (m as { documentMessage: Record<string, unknown> }).documentMessage;
+  if (m.documentMessage) {
     return {
-      messageType: 'document' as MessageType,
-      mediaUrl: (doc.url ?? undefined) as string | undefined,
-      mimeType: (doc.mimetype ?? undefined) as string | undefined,
-      fileName: (doc.fileName ?? undefined) as string | undefined,
-      caption: (doc.caption ?? undefined) as string | undefined,
-      fileSize: (doc.fileLength as number | undefined) ?? undefined,
+      type: 'document',
+      mimeType: m.documentMessage.mimetype || 'application/octet-stream',
+      fileName: m.documentMessage.fileName ?? 'document',
+      caption: m.documentMessage.caption ?? undefined,
+      fileSize: m.documentMessage.fileLength ? Number(m.documentMessage.fileLength) : undefined,
     };
   }
-
-  // Sticker
-  if ((m as { stickerMessage?: unknown }).stickerMessage) {
-    const stk = (m as { stickerMessage: Record<string, unknown> }).stickerMessage;
+  if (m.stickerMessage) {
     return {
-      messageType: 'sticker' as MessageType,
-      mediaUrl: (stk.url ?? undefined) as string | undefined,
-      mimeType: (stk.mimetype ?? undefined) as string | undefined,
-      fileName: undefined,
-      caption: undefined,
-      fileSize: (stk.fileLength as number | undefined) ?? undefined,
+      type: 'image',
+      mimeType: m.stickerMessage.mimetype || 'image/webp',
+      fileName: 'sticker.webp',
+      fileSize: m.stickerMessage.fileLength ? Number(m.stickerMessage.fileLength) : undefined,
     };
   }
-
-  // Location
-  if (m.locationMessage || m.liveLocationMessage) {
-    return {
-      messageType: 'location',
-      mediaUrl: undefined,
-      mimeType: undefined,
-      fileName: undefined,
-      caption: undefined,
-      fileSize: undefined,
-    };
-  }
-
-  // Contact
-  if (m.contactMessage) {
-    const contact = m.contactMessage as { displayName?: string };
-    return {
-      messageType: 'contact' as MessageType,
-      mediaUrl: undefined,
-      mimeType: undefined,
-      fileName: undefined,
-      caption: contact.displayName ?? undefined,
-      fileSize: undefined,
-    };
-  }
-
-  if (m.contactsArrayMessage) {
-    const contacts = m.contactsArrayMessage as { contacts: { displayName?: string }[] };
-    return {
-      messageType: 'contact' as MessageType,
-      mediaUrl: undefined,
-      mimeType: undefined,
-      fileName: undefined,
-      caption: contacts.contacts
-        ?.map((c) => c.displayName)
-        .join(', ') ?? undefined,
-      fileSize: undefined,
-    };
-  }
-
   return null;
 }
 
@@ -331,16 +265,16 @@ export class BaileysProvider implements WhatsAppProvider {
     }
 
     const jid = toWhatsAppJid(to);
-    const mediaUpload = media.urlOrBuffer as any;
+    const mediaUpload =
+      typeof media.urlOrBuffer === 'string' ? { url: media.urlOrBuffer } : media.urlOrBuffer;
 
-    let baileyMessage: any;
+    let baileyMessage: AnyMessageContent;
     switch (media.type) {
       case 'image': {
         baileyMessage = {
           image: mediaUpload,
           ...(media.caption ? { caption: media.caption } : {}),
           ...(media.mimetype ? { mimetype: media.mimetype } : {}),
-          ...(media.fileName ? { fileName: media.fileName } : {}),
         };
         break;
       }
@@ -349,7 +283,6 @@ export class BaileysProvider implements WhatsAppProvider {
           video: mediaUpload,
           ...(media.caption ? { caption: media.caption } : {}),
           ...(media.mimetype ? { mimetype: media.mimetype } : {}),
-          ...(media.fileName ? { fileName: media.fileName } : {}),
         };
         break;
       }
@@ -364,8 +297,8 @@ export class BaileysProvider implements WhatsAppProvider {
       case 'document': {
         baileyMessage = {
           document: mediaUpload,
-          ...(media.mimetype ? { mimetype: media.mimetype } : {}),
-          ...(media.fileName ? { fileName: media.fileName } : {}),
+          mimetype: media.mimetype ?? 'application/octet-stream',
+          fileName: media.fileName ?? 'document',
           ...(media.caption ? { caption: media.caption } : {}),
         };
         break;
@@ -532,7 +465,7 @@ export class BaileysProvider implements WhatsAppProvider {
       });
 
       sock.ev.on('messages.upsert', async ({ messages, type }) => {
-        if (type !== 'notify' && type !== 'append' && type !== 'init') return;
+        if (type !== 'notify' && type !== 'append') return;
         const tenMinutesAgoMs = Date.now() - 10 * 60 * 1000;
 
         for (const msg of messages) {
@@ -545,8 +478,9 @@ export class BaileysProvider implements WhatsAppProvider {
               remoteJid.endsWith('@s.whatsapp.net') || remoteJid.endsWith('@lid');
             if (!isGroup && !isDirect) continue;
 
-            const text = extractTextFromMessage(msg) ?? '[Media]';
-            const media = extractMediaFromMessage(msg);
+            const text = extractTextFromMessage(msg);
+            const mediaMeta = detectMediaMetadata(msg);
+            if (!text && !mediaMeta) continue;
 
             const tsRaw = Number(msg.messageTimestamp ?? 0);
             const msgTimeMs = tsRaw > 0 ? tsRaw * 1000 : Date.now();
@@ -599,7 +533,41 @@ export class BaileysProvider implements WhatsAppProvider {
                 undefined;
             }
 
-            const messageType = media ? media.messageType : 'text';
+            let downloadedMedia:
+              | {
+                  type: 'image' | 'video' | 'audio' | 'document';
+                  mimeType: string;
+                  fileName?: string;
+                  caption?: string;
+                  fileSize?: number;
+                  buffer: Buffer;
+                }
+              | undefined;
+
+            if (mediaMeta) {
+              try {
+                const buf = await downloadMediaMessage(
+                  msg,
+                  'buffer',
+                  {},
+                  { logger: this.logger, reuploadRequest: sock.updateMediaMessage },
+                );
+                if (Buffer.isBuffer(buf) && buf.length > 0) {
+                  downloadedMedia = {
+                    ...mediaMeta,
+                    fileSize: buf.length,
+                    buffer: buf,
+                  };
+                }
+              } catch (dlErr) {
+                this.logger.warn(
+                  { err: dlErr, msgId: msg.key.id, remoteJid },
+                  'Failed to download inbound WhatsApp media',
+                );
+              }
+            }
+
+            const messageType: MessageType = mediaMeta ? mediaMeta.type : 'text';
             const event = {
               senderId,
               externalMessageId: msg.key.id ?? '',
@@ -608,13 +576,8 @@ export class BaileysProvider implements WhatsAppProvider {
               chatName,
               participantName,
               messageType,
-              text,
-              mediaType: media?.messageType ?? undefined,
-              mediaUrl: media?.mediaUrl ?? undefined,
-              mimeType: media?.mimeType ?? undefined,
-              fileName: media?.fileName ?? undefined,
-              caption: media?.caption ?? undefined,
-              fileSize: media?.fileSize ?? undefined,
+              text: text ?? mediaMeta?.caption ?? '[Media]',
+              media: downloadedMedia,
               receivedAt: new Date(msgTimeMs).toISOString(),
               raw: msg,
             };

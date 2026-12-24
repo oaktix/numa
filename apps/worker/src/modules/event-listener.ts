@@ -1,12 +1,45 @@
+import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { WhatsAppProvider } from '@numa/transport';
 import { dispatchWebhookEvent } from './webhook-fanout.js';
 
+const MEDIA_BUCKET = 'numa-media';
+
+function extFromMime(mimeType: string): string {
+  const base = mimeType.split(';')[0].trim().toLowerCase();
+  const map: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'video/mp4': 'mp4',
+    'audio/ogg': 'ogg',
+    'audio/mpeg': 'mp3',
+    'audio/mp4': 'm4a',
+    'application/pdf': 'pdf',
+  };
+  return map[base] ?? 'bin';
+}
+
 export class EventListener {
+  private bucketReady = false;
+
   constructor(
     private readonly db: SupabaseClient,
     private readonly provider: WhatsAppProvider,
   ) {}
+
+  private async ensureMediaBucket(): Promise<void> {
+    if (this.bucketReady) return;
+    const { data } = await this.db.storage.getBucket(MEDIA_BUCKET);
+    if (!data) {
+      await this.db.storage.createBucket(MEDIA_BUCKET, {
+        public: false,
+        fileSizeLimit: 26214400, // 25 MB
+      });
+    }
+    this.bucketReady = true;
+  }
 
   register(): void {
     this.provider.onConnectionUpdate(async (ev) => {
@@ -47,6 +80,41 @@ export class EventListener {
     });
 
     this.provider.onIncomingMessage(async (msg) => {
+      let mediaMeta: Record<string, unknown> | null = null;
+
+      if (msg.media?.buffer) {
+        try {
+          await this.ensureMediaBucket();
+          const ext = extFromMime(msg.media.mimeType);
+          const storagePath = `inbound/${msg.senderId}/${randomUUID()}.${ext}`;
+          const { error: uploadErr } = await this.db.storage
+            .from(MEDIA_BUCKET)
+            .upload(storagePath, msg.media.buffer, {
+              contentType: msg.media.mimeType.split(';')[0],
+              upsert: false,
+            });
+
+          if (!uploadErr) {
+            const { data: signed } = await this.db.storage
+              .from(MEDIA_BUCKET)
+              .createSignedUrl(storagePath, 60 * 60 * 24 * 7); // 7-day signed URL matching body retention
+            mediaMeta = {
+              type: msg.media.type,
+              path: storagePath,
+              url: signed?.signedUrl ?? null,
+              mimeType: msg.media.mimeType,
+              fileName: msg.media.fileName ?? null,
+              caption: msg.media.caption ?? null,
+              fileSize: msg.media.fileSize ?? null,
+            };
+          } else {
+            console.error('[EventListener] Media upload failed:', uploadErr.message);
+          }
+        } catch (err) {
+          console.error('[EventListener] Media storage error:', err);
+        }
+      }
+
       const { data: inserted, error } = await this.db
         .from('messages')
         .insert({
@@ -59,12 +127,7 @@ export class EventListener {
             chatName: msg.chatName ?? null,
             phoneNumber: msg.phoneNumber ?? null,
             participantName: msg.participantName ?? null,
-            mediaType: msg.mediaType ?? undefined,
-            mediaUrl: msg.mediaUrl ?? undefined,
-            mimeType: msg.mimeType ?? undefined,
-            fileName: msg.fileName ?? undefined,
-            caption: msg.caption ?? undefined,
-            fileSize: msg.fileSize ?? undefined,
+            ...(mediaMeta ? { media: mediaMeta } : {}),
           },
           status: 'delivered',
           external_message_id: msg.externalMessageId || null,
@@ -74,9 +137,9 @@ export class EventListener {
         .maybeSingle();
 
       if (error) {
-        // Unique violation = duplicate inbound event, safe to skip
-        if ((error as { code?: string }).code === '23505') return;
-        console.error('[EventListener] Failed to insert inbound message:', error);
+        if (error.code !== '23505') {
+          console.error('[EventListener] Inbound message insert failed:', error);
+        }
         return;
       }
       if (!inserted) return;
@@ -89,11 +152,7 @@ export class EventListener {
           chat_name: msg.chatName ?? null,
           phone_number: msg.phoneNumber ?? null,
           external_message_id: msg.externalMessageId,
-          message_type: msg.messageType,
-          media_type: msg.mediaType ?? null,
-          media_url: msg.mediaUrl ?? null,
-          file_name: msg.fileName ?? null,
-          caption: msg.caption ?? null,
+          ...(mediaMeta ? { media: mediaMeta } : {}),
         },
       });
 
@@ -106,12 +165,7 @@ export class EventListener {
         participant_name: msg.participantName ?? null,
         message_type: msg.messageType,
         text: msg.text ?? null,
-        media_type: msg.mediaType ?? null,
-        media_url: msg.mediaUrl ?? null,
-        mime_type: msg.mimeType ?? null,
-        file_name: msg.fileName ?? null,
-        caption: msg.caption ?? null,
-        file_size: msg.fileSize ?? null,
+        ...(mediaMeta ? { media: mediaMeta } : {}),
       });
     });
   }

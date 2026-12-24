@@ -70,12 +70,31 @@ export async function POST(request: Request) {
       }
     }
 
+    const contentPayload =
+      input.type === 'text'
+        ? { text: input.text ?? '', metadata: input.metadata ?? {} }
+        : {
+            text: input.caption ?? `[${input.type}]`,
+            caption: input.caption ?? null,
+            media_url: input.media_url,
+            mime_type: input.mime_type ?? null,
+            file_name: input.file_name ?? null,
+            media: {
+              type: input.type,
+              url: input.media_url,
+              mimeType: input.mime_type ?? null,
+              fileName: input.file_name ?? null,
+              caption: input.caption ?? null,
+            },
+            metadata: input.metadata ?? {},
+          };
+
     const { data: enqueued, error } = await db.rpc('enqueue_outbound_message', {
       p_application_id: auth.applicationId,
       p_sender_id: input.sender_id,
       p_recipient: input.to,
       p_message_type: input.type,
-      p_content: { text: input.text, metadata: input.metadata ?? {} },
+      p_content: contentPayload,
       p_idempotency_key: input.idempotency_key ?? null,
     });
 

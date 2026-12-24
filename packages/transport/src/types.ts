@@ -1,4 +1,4 @@
-import type { ConnectionStatus } from '@numa/shared';
+import type { ConnectionStatus, MessageType } from '@numa/shared';
 
 export interface PairingChallenge {
   senderId: string;
@@ -13,17 +13,6 @@ export interface OutboundMessageResult {
   timestamp: string;
 }
 
-export type MessageType =
-  | 'text'
-  | 'image'
-  | 'video'
-  | 'audio'
-  | 'document'
-  | 'sticker'
-  | 'location'
-  | 'contact'
-  | 'unknown';
-
 export interface IncomingMessageEvent {
   senderId: string;
   externalMessageId: string;
@@ -33,12 +22,14 @@ export interface IncomingMessageEvent {
   participantName?: string;
   messageType: MessageType;
   text?: string;
-  mediaType?: MessageType;
-  mediaUrl?: string;
-  mimeType?: string;
-  fileName?: string;
-  caption?: string;
-  fileSize?: number;
+  media?: {
+    type: 'image' | 'video' | 'audio' | 'document';
+    mimeType: string;
+    fileName?: string;
+    caption?: string;
+    fileSize?: number;
+    buffer: Buffer;
+  };
   receivedAt: string;
   raw?: unknown;
 }
