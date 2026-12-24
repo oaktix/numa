@@ -20,7 +20,11 @@ import {
 import { DashboardShell } from '@/components/DashboardShell';
 import { ClayIcon } from '@/components/ClayIcon';
 import { EmptyState, ErrorState, SkeletonTable } from '@/components/States';
-import { getAdminAccessToken } from '@/lib/supabase-browser';
+import {
+  createSupabaseBrowserClient,
+  getAdminAccessToken,
+  isSupabaseConfigured,
+} from '@/lib/supabase-browser';
 
 interface MessageRow {
   id: string;
@@ -165,8 +169,35 @@ export default function MessagesPage() {
 
   useEffect(() => {
     void load(false);
-    const timer = setInterval(() => void load(true), 4000);
-    return () => clearInterval(timer);
+
+    // Perpetual fast refresh (1.5s when tab is visible)
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void load(true);
+      }
+    }, 1500);
+
+    // Instant push via Supabase Realtime when configured
+    if (!isSupabaseConfigured) {
+      return () => clearInterval(timer);
+    }
+
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      .channel('numa-messages-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'messages' },
+        () => {
+          void load(true);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      clearInterval(timer);
+      void supabase.removeChannel(channel);
+    };
   }, [load]);
 
   const senderMap = useMemo(() => new Map(senders.map((s) => [s.id, s])), [senders]);

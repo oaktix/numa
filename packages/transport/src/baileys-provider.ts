@@ -42,16 +42,53 @@ function toWhatsAppJid(recipient: string): string {
   return `${digits}@s.whatsapp.net`;
 }
 
+function unwrapMessageContent(
+  m: WAMessage['message'] | null | undefined,
+): WAMessage['message'] | undefined {
+  let current = m ?? undefined;
+  for (let depth = 0; depth < 5 && current; depth++) {
+    if (current.ephemeralMessage?.message) {
+      current = current.ephemeralMessage.message;
+    } else if (current.viewOnceMessage?.message) {
+      current = current.viewOnceMessage.message;
+    } else if (current.viewOnceMessageV2?.message) {
+      current = current.viewOnceMessageV2.message;
+    } else if (current.viewOnceMessageV2Extension?.message) {
+      current = current.viewOnceMessageV2Extension.message;
+    } else if (current.documentWithCaptionMessage?.message) {
+      current = current.documentWithCaptionMessage.message;
+    } else if (current.editedMessage?.message?.protocolMessage?.editedMessage) {
+      current = current.editedMessage.message.protocolMessage.editedMessage;
+    } else {
+      break;
+    }
+  }
+  return current;
+}
+
 function extractTextFromMessage(msg: WAMessage): string | undefined {
-  const m = msg.message;
+  const m = unwrapMessageContent(msg.message);
   if (!m) return undefined;
-  return (
+
+  const text =
     m.conversation ??
     m.extendedTextMessage?.text ??
     m.imageMessage?.caption ??
     m.videoMessage?.caption ??
-    undefined
-  );
+    m.documentMessage?.caption ??
+    m.buttonsResponseMessage?.selectedDisplayText ??
+    m.listResponseMessage?.title ??
+    m.templateButtonReplyMessage?.selectedDisplayText;
+
+  if (text) return text;
+  if (m.imageMessage) return '[Photo]';
+  if (m.videoMessage) return '[Video]';
+  if (m.audioMessage) return m.audioMessage.ptt ? '[Voice note]' : '[Audio]';
+  if (m.documentMessage) return `[Document: ${m.documentMessage.fileName ?? 'file'}]`;
+  if (m.stickerMessage) return '[Sticker]';
+  if (m.locationMessage || m.liveLocationMessage) return '[Location]';
+  if (m.contactMessage || m.contactsArrayMessage) return '[Contact]';
+  return undefined;
 }
 
 export class BaileysProvider implements WhatsAppProvider {
@@ -333,7 +370,7 @@ export class BaileysProvider implements WhatsAppProvider {
 
             // Skip empty protocol/stub messages with no user-visible content
             const text = extractTextFromMessage(msg);
-            if (!text && !msg.message?.imageMessage && !msg.message?.videoMessage && !msg.message?.documentMessage && !msg.message?.audioMessage) {
+            if (!text) {
               continue;
             }
 
