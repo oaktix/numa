@@ -6,15 +6,20 @@ import {
   Check,
   CheckCheck,
   Code2,
+  Image,
   MessageSquare,
+  Mic,
+  Paperclip,
   Pin,
   PinOff,
   Plus,
   RefreshCw,
   Search,
   Send,
+  Sticker,
   User,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { DashboardShell } from '@/components/DashboardShell';
@@ -32,11 +37,19 @@ interface MessageRow {
   recipient: string;
   direction: 'inbound' | 'outbound';
   status: string;
+  error_message?: string | null;
+  external_message_id?: string | null;
   content: {
     text?: string;
     chatName?: string;
     phoneNumber?: string;
     participantName?: string;
+    mediaType?: 'image' | 'video' | 'audio' | 'document' | 'sticker' | 'location' | 'contact';
+    mediaUrl?: string;
+    mimeType?: string;
+    fileName?: string;
+    caption?: string;
+    fileSize?: number;
   };
   created_at: string;
 }
@@ -88,6 +101,15 @@ function formatDayLabel(iso: string): string {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function MessagesPage() {
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [senders, setSenders] = useState<SenderOption[]>([]);
@@ -97,6 +119,7 @@ export default function MessagesPage() {
   const [search, setSearch] = useState('');
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
+  const [selectedSenderId, setSelectedSenderId] = useState<string>('');
 
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [newSenderId, setNewSenderId] = useState('');
@@ -107,6 +130,9 @@ export default function MessagesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [attachFile, setAttachFile] = useState<File | null>(null);
+  const [attachType, setAttachType] = useState<'image' | 'video' | 'audio' | 'document' | 'sticker' | null>(null);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -138,8 +164,10 @@ export default function MessagesPage() {
         setError('Please sign in at /login to view and send WhatsApp chats.');
         return;
       }
+      const msgUrl = new URL('/api/admin/messages', window.location.origin);
+      if (selectedSenderId) msgUrl.searchParams.set('sender_id', selectedSenderId);
       const [msgRes, senderRes] = await Promise.all([
-        fetch('/api/admin/messages', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(msgUrl.toString(), { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/admin/senders', { headers: { Authorization: `Bearer ${token}` } }),
       ]);
 
@@ -159,6 +187,9 @@ export default function MessagesPage() {
           const connected = sJson.senders.find((s) => s.connection_status === 'connected');
           return connected?.id ?? sJson.senders[0]?.id ?? '';
         });
+        setSelectedSenderId((prev) =>
+          prev ? prev : sJson.senders.find((s) => s.connection_status === 'connected')?.id ?? sJson.senders[0]?.id ?? '',
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load chats.');
@@ -211,6 +242,9 @@ export default function MessagesPage() {
     });
 
     for (const m of chronological) {
+      if (m.recipient.includes('@newsletter') || m.recipient.includes('@broadcast')) {
+        continue;
+      }
       const group = isGroupJid(m.recipient);
       const canonicalId = group ? m.recipient : normalizeDirectId(m.recipient, m.content?.phoneNumber);
       const key = `${m.sender_id}::${canonicalId}`;
@@ -271,23 +305,91 @@ export default function MessagesPage() {
     threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeThread?.messages.length, activeKey]);
 
-  async function sendToChat(senderId: string, to: string, text: string) {
+  async function sendToChat(
+    senderId: string,
+    to: string,
+    text: string,
+    media?: { type: 'image' | 'video' | 'audio' | 'document' | 'sticker'; url: string; mimeType?: string; fileName?: string; caption?: string },
+  ) {
     const token = await getAdminAccessToken();
     if (!token) return;
     setSending(true);
     setError(null);
+
+    const optimisticId = `opt-${Date.now()}`;
+    const now = new Date().toISOString();
+    const optimisticMsg: MessageRow = {
+      id: optimisticId,
+      sender_id: senderId,
+      recipient: to,
+      direction: 'outbound',
+      status: 'queued',
+      content: {
+        text: media ? media.caption ?? text : text,
+        ...(media
+          ? {
+              mediaType: media.type,
+              mediaUrl: media.url,
+              mimeType: media.mimeType,
+              fileName: media.fileName,
+            }
+          : {}),
+      },
+      created_at: now,
+    };
+
+    setMessages((prev) => [optimisticMsg, ...prev]);
+    if (activeKey === null || !threads.find((t) => t.key === `${senderId}::${to}`)) {
+      setActiveKey(`${senderId}::${to}`);
+    }
+
     try {
       const res = await fetch('/api/admin/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ sender_id: senderId, to, text }),
+        body: JSON.stringify({
+          sender_id: senderId,
+          to,
+          text: media ? media.caption ?? text : text,
+          ...(media && {
+            mediaType: media.type,
+            mediaUrl: media.url,
+            mimeType: media.mimeType,
+            fileName: media.fileName,
+          }),
+        }),
       });
-      const json = (await res.json()) as { error?: string };
+      const json = (await res.json()) as { error?: string; message_id?: string };
       if (!res.ok) {
         setError(json.error ?? 'Failed to send message.');
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === optimisticId ? { ...m, status: 'failed', error_message: json.error } : m,
+          ),
+        );
         return;
       }
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === optimisticId
+            ? {
+                ...m,
+                id: json.message_id ?? optimisticId,
+                status: 'sent',
+                external_message_id: json.message_id ?? null,
+              }
+            : m,
+        ),
+      );
       await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send message.');
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === optimisticId ? { ...m, status: 'failed' } : m,
+        ),
+      );
     } finally {
       setSending(false);
     }
@@ -295,10 +397,33 @@ export default function MessagesPage() {
 
   async function handleReplySubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeThread || !replyText.trim()) return;
+    if (!activeThread) return;
     const text = replyText.trim();
+    if (!text && !attachFile) return;
+
+    let mediaUrl = '';
+    let mimeType = '';
+    let fileName = '';
+    if (attachFile) {
+      mediaUrl = await fileToDataUrl(attachFile);
+      mimeType = attachFile.type;
+      fileName = attachFile.name;
+    }
+
+    const media = attachFile
+      ? {
+          type: attachType!,
+          url: mediaUrl,
+          mimeType: mimeType || undefined,
+          fileName: fileName || undefined,
+          caption: text || undefined,
+        }
+      : undefined;
+
     setReplyText('');
-    await sendToChat(activeThread.senderId, activeThread.chatId, text);
+    setAttachFile(null);
+    setAttachType(null);
+    await sendToChat(activeThread.senderId, activeThread.chatId, text, media);
   }
 
   async function handleNewChatSubmit(e: React.FormEvent) {
@@ -309,9 +434,9 @@ export default function MessagesPage() {
     setNewChatOpen(false);
     setNewRecipient('');
     setNewFirstMsg('');
-    await sendToChat(newSenderId, to, text);
     const keyId = isGroupJid(to) ? to : normalizeDirectId(to);
     setActiveKey(`${newSenderId}::${keyId}`);
+    await sendToChat(newSenderId, to, text);
   }
 
   return (
@@ -343,6 +468,26 @@ export default function MessagesPage() {
             <Plus size={15} />
             New Chat
           </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <label style={{ fontSize: 13, color: 'var(--mute)', margin: 0 }}>
+            WhatsApp Number:
+          </label>
+          <select
+            className="rc-select"
+            value={selectedSenderId}
+            onChange={(e) => {
+              setSelectedSenderId(e.target.value);
+              void load(false);
+            }}
+          >
+            {senders.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.connection_status})
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -608,9 +753,157 @@ export default function MessagesPage() {
                                 {m.content.participantName}
                               </div>
                             )}
-                            <div style={{ fontSize: 14, color: 'var(--ink)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                              {m.content?.text ?? '—'}
-                            </div>
+                            {(() => {
+                              const content = m.content ?? {};
+                              const mediaType = content.mediaType;
+                              const mediaUrl = content.mediaUrl;
+                              const fileName = content.fileName;
+                              const caption = content.caption;
+
+                              if (mediaType === 'image' && mediaUrl) {
+                                return (
+                                  <div style={{ maxWidth: '200px' }}>
+                                    <img
+                                      src={mediaUrl}
+                                      alt="Image"
+                                      style={{
+                                        width: '100%',
+                                        borderRadius: 10,
+                                        display: 'block',
+                                      }}
+                                    />
+                                    {caption && (
+                                      <div style={{ fontSize: 13, color: 'var(--ink)', marginTop: 4 }}>
+                                        {caption}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              }
+
+                              if (mediaType === 'video' && mediaUrl) {
+                                return (
+                                  <div style={{ maxWidth: '200px' }}>
+                                    <video
+                                      src={mediaUrl}
+                                      controls
+                                      style={{ width: '100%', borderRadius: 10, display: 'block' }}
+                                    />
+                                    {caption && (
+                                      <div style={{ fontSize: 13, color: 'var(--ink)', marginTop: 4 }}>
+                                        {caption}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              }
+
+                              if (mediaType === 'audio' && mediaUrl) {
+                                return (
+                                  <div style={{ width: '200px' }}>
+                                    <audio
+                                      src={mediaUrl}
+                                      controls
+                                      style={{ width: '100%', display: 'block' }}
+                                    />
+                                    {caption && (
+                                      <div style={{ fontSize: 13, color: 'var(--ink)', marginTop: 4 }}>
+                                        {caption}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              }
+
+                              if (mediaType === 'sticker' && mediaUrl) {
+                                return (
+                                  <div style={{ maxWidth: '120px' }}>
+                                    <img
+                                      src={mediaUrl}
+                                      alt="Sticker"
+                                      style={{
+                                        width: '100%',
+                                        borderRadius: 8,
+                                        display: 'block',
+                                      }}
+                                    />
+                                  </div>
+                                );
+                              }
+
+                              if (mediaType === 'document') {
+                                return (
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 8,
+                                      padding: '8px 12px',
+                                      borderRadius: 10,
+                                      background: isOut ? 'rgba(20, 83, 45, 0.55)' : 'var(--surface-elevated)',
+                                      border: '1px solid',
+                                      borderColor: isOut ? 'rgba(89, 212, 153, 0.28)' : 'var(--hairline)',
+                                    }}
+                                  >
+                                    <Paperclip size={14} />
+                                    <div style={{ fontSize: 13, color: 'var(--ink)' }}>
+                                      {fileName || 'Document'}
+                                    </div>
+                                    {mediaUrl && (
+                                      <a
+                                        href={mediaUrl}
+                                        download
+                                        style={{
+                                          fontSize: 12,
+                                          color: 'var(--accent-blue)',
+                                          textDecoration: 'underline',
+                                          marginLeft: 'auto',
+                                        }}
+                                      >
+                                        Download
+                                      </a>
+                                    )}
+                                    {caption && (
+                                      <div style={{ fontSize: 12, color: 'var(--mute)', marginTop: 2 }}>
+                                        {caption}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              }
+
+                              if (mediaType === 'location') {
+                                return (
+                                  <div style={{ fontSize: 13, color: 'var(--ink)' }}>
+                                    📍 Location
+                                    {caption && (
+                                      <div style={{ fontSize: 12, color: 'var(--mute)', marginTop: 2 }}>
+                                        {caption}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              }
+
+                              if (mediaType === 'contact') {
+                                return (
+                                  <div style={{ fontSize: 13, color: 'var(--ink)' }}>
+                                    👤 Contact
+                                    {caption && (
+                                      <div style={{ fontSize: 12, color: 'var(--mute)', marginTop: 2 }}>
+                                        {caption}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              }
+
+                              return (
+                                <div style={{ fontSize: 14, color: 'var(--ink)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                                  {content.text ?? '—'}
+                                </div>
+                              );
+                            })()}
                             <div
                               style={{
                                 display: 'flex',
@@ -647,8 +940,89 @@ export default function MessagesPage() {
                     background: 'var(--surface-elevated)',
                     display: 'flex',
                     gap: 8,
+                    alignItems: 'flex-end',
                   }}
                 >
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: 32,
+                      height: 32,
+                      borderRadius: 8,
+                      background: 'var(--surface)',
+                      border: '1px solid var(--hairline)',
+                      cursor: 'pointer',
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }}
+                  >
+                    <Paperclip size={16} />
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      style={{ display: 'none' }}
+                      accept="image/*,video/*,audio/*,application/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setAttachFile(file);
+                        if (file.type.startsWith('image/')) setAttachType('image');
+                        else if (file.type.startsWith('video/')) setAttachType('video');
+                        else if (file.type.startsWith('audio/')) setAttachType('audio');
+                        else setAttachType('document');
+                      }}
+                    />
+                  </label>
+                  {attachFile && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '6px 10px',
+                        background: 'var(--surface)',
+                        border: '1px solid var(--hairline)',
+                        borderRadius: 8,
+                      }}
+                    >
+                      {attachType === 'image' ? (
+                        <Image size={14} style={{ color: 'var(--accent-blue)' }} />
+                      ) : attachType === 'video' ? (
+                        <Video size={14} style={{ color: 'var(--accent-blue)' }} />
+                      ) : attachType === 'audio' ? (
+                        <Mic size={14} style={{ color: 'var(--accent-blue)' }} />
+                      ) : attachType === 'sticker' ? (
+                        <Sticker size={14} style={{ color: 'var(--accent-blue)' }} />
+                      ) : (
+                        <Paperclip size={14} style={{ color: 'var(--accent-blue)' }} />
+                      )}
+                      <span style={{ fontSize: 12, color: 'var(--ink)', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {attachFile.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setAttachFile(null);
+                          setAttachType(null);
+                        }}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--mute)',
+                          cursor: 'pointer',
+                          padding: 2,
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
                   <input
                     className="rc-input"
                     placeholder={`Message ${activeThread.displayName}...`}
@@ -659,7 +1033,7 @@ export default function MessagesPage() {
                   <button
                     type="submit"
                     className="rc-btn-primary"
-                    disabled={sending || !replyText.trim()}
+                    disabled={sending || (!replyText.trim() && !attachFile)}
                   >
                     <Send size={14} />
                     {sending ? 'Sending...' : 'Send'}

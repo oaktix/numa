@@ -12,6 +12,7 @@ import type {
   ConnectionUpdateHandler,
   IncomingMessageHandler,
   MediaPayload,
+  MessageType,
   OutboundMessageResult,
   PairingChallenge,
   WhatsAppProvider,
@@ -89,6 +90,126 @@ function extractTextFromMessage(msg: WAMessage): string | undefined {
   if (m.locationMessage || m.liveLocationMessage) return '[Location]';
   if (m.contactMessage || m.contactsArrayMessage) return '[Contact]';
   return undefined;
+}
+
+function extractMediaFromMessage(
+  msg: WAMessage,
+): {
+  messageType: MessageType;
+  mediaUrl?: string;
+  mimeType?: string;
+  fileName?: string;
+  caption?: string;
+  fileSize?: number;
+} | null {
+  const m = unwrapMessageContent(msg.message) as Record<string, unknown>;
+  if (!m) return null;
+
+  // Image
+  if ((m as { imageMessage?: unknown }).imageMessage) {
+    const img = (m as { imageMessage: Record<string, unknown> }).imageMessage;
+    return {
+      messageType: 'image' as MessageType,
+      mediaUrl: (img.url ?? undefined) as string | undefined,
+      mimeType: (img.mimetype ?? undefined) as string | undefined,
+      fileName: (img.fileName ?? undefined) as string | undefined,
+      caption: (img.caption ?? undefined) as string | undefined,
+      fileSize: (img.fileLength as number | undefined) ?? undefined,
+    };
+  }
+
+  // Video
+  if ((m as { videoMessage?: unknown }).videoMessage) {
+    const vid = (m as { videoMessage: Record<string, unknown> }).videoMessage;
+    return {
+      messageType: 'video' as MessageType,
+      mediaUrl: (vid.url ?? undefined) as string | undefined,
+      mimeType: (vid.mimetype ?? undefined) as string | undefined,
+      fileName: (vid.fileName ?? undefined) as string | undefined,
+      caption: (vid.caption ?? undefined) as string | undefined,
+      fileSize: (vid.fileLength as number | undefined) ?? undefined,
+    };
+  }
+
+  // Audio
+  if ((m as { audioMessage?: unknown }).audioMessage) {
+    const aud = (m as { audioMessage: Record<string, unknown> }).audioMessage;
+    return {
+      messageType: 'audio' as MessageType,
+      mediaUrl: (aud.url ?? undefined) as string | undefined,
+      mimeType: (aud.mimetype ?? undefined) as string | undefined,
+      fileName: (aud.fileName ?? undefined) as string | undefined,
+      caption: undefined,
+      fileSize: (aud.fileLength as number | undefined) ?? undefined,
+    };
+  }
+
+  // Document
+  if ((m as { documentMessage?: unknown }).documentMessage) {
+    const doc = (m as { documentMessage: Record<string, unknown> }).documentMessage;
+    return {
+      messageType: 'document' as MessageType,
+      mediaUrl: (doc.url ?? undefined) as string | undefined,
+      mimeType: (doc.mimetype ?? undefined) as string | undefined,
+      fileName: (doc.fileName ?? undefined) as string | undefined,
+      caption: (doc.caption ?? undefined) as string | undefined,
+      fileSize: (doc.fileLength as number | undefined) ?? undefined,
+    };
+  }
+
+  // Sticker
+  if ((m as { stickerMessage?: unknown }).stickerMessage) {
+    const stk = (m as { stickerMessage: Record<string, unknown> }).stickerMessage;
+    return {
+      messageType: 'sticker' as MessageType,
+      mediaUrl: (stk.url ?? undefined) as string | undefined,
+      mimeType: (stk.mimetype ?? undefined) as string | undefined,
+      fileName: undefined,
+      caption: undefined,
+      fileSize: (stk.fileLength as number | undefined) ?? undefined,
+    };
+  }
+
+  // Location
+  if (m.locationMessage || m.liveLocationMessage) {
+    return {
+      messageType: 'location',
+      mediaUrl: undefined,
+      mimeType: undefined,
+      fileName: undefined,
+      caption: undefined,
+      fileSize: undefined,
+    };
+  }
+
+  // Contact
+  if (m.contactMessage) {
+    const contact = m.contactMessage as { displayName?: string };
+    return {
+      messageType: 'contact' as MessageType,
+      mediaUrl: undefined,
+      mimeType: undefined,
+      fileName: undefined,
+      caption: contact.displayName ?? undefined,
+      fileSize: undefined,
+    };
+  }
+
+  if (m.contactsArrayMessage) {
+    const contacts = m.contactsArrayMessage as { contacts: { displayName?: string }[] };
+    return {
+      messageType: 'contact' as MessageType,
+      mediaUrl: undefined,
+      mimeType: undefined,
+      fileName: undefined,
+      caption: contacts.contacts
+        ?.map((c) => c.displayName)
+        .join(', ') ?? undefined,
+      fileSize: undefined,
+    };
+  }
+
+  return null;
 }
 
 export class BaileysProvider implements WhatsAppProvider {
@@ -198,11 +319,69 @@ export class BaileysProvider implements WhatsAppProvider {
   }
 
   async sendMediaMessage(
-    _senderId: string,
-    _to: string,
-    _media: MediaPayload,
+    senderId: string,
+    to: string,
+    media: MediaPayload,
   ): Promise<OutboundMessageResult> {
-    throw new Error('Media messaging is deferred to a later phase.');
+    const session = this.sessions.get(senderId);
+    if (!session || !session.socket || session.status !== 'connected') {
+      throw new Error(
+        `Sender "${senderId}" is not connected (status: ${session?.status ?? 'disconnected'}).`,
+      );
+    }
+
+    const jid = toWhatsAppJid(to);
+    const mediaUpload = media.urlOrBuffer as any;
+
+    let baileyMessage: any;
+    switch (media.type) {
+      case 'image': {
+        baileyMessage = {
+          image: mediaUpload,
+          ...(media.caption ? { caption: media.caption } : {}),
+          ...(media.mimetype ? { mimetype: media.mimetype } : {}),
+          ...(media.fileName ? { fileName: media.fileName } : {}),
+        };
+        break;
+      }
+      case 'video': {
+        baileyMessage = {
+          video: mediaUpload,
+          ...(media.caption ? { caption: media.caption } : {}),
+          ...(media.mimetype ? { mimetype: media.mimetype } : {}),
+          ...(media.fileName ? { fileName: media.fileName } : {}),
+        };
+        break;
+      }
+      case 'audio': {
+        baileyMessage = {
+          audio: mediaUpload,
+          ...(media.mimetype ? { mimetype: media.mimetype } : {}),
+          ptt: false,
+        };
+        break;
+      }
+      case 'document': {
+        baileyMessage = {
+          document: mediaUpload,
+          ...(media.mimetype ? { mimetype: media.mimetype } : {}),
+          ...(media.fileName ? { fileName: media.fileName } : {}),
+          ...(media.caption ? { caption: media.caption } : {}),
+        };
+        break;
+      }
+      default: {
+        throw new Error(`Unsupported media type: ${media.type}`);
+      }
+    }
+
+    const sent = await session.socket.sendMessage(jid, baileyMessage);
+
+    return {
+      externalMessageId: sent?.key?.id ?? '',
+      accepted: Boolean(sent?.key?.id),
+      timestamp: new Date().toISOString(),
+    };
   }
 
   private async startSocket(senderId: string): Promise<void> {
@@ -364,8 +543,10 @@ export class BaileysProvider implements WhatsAppProvider {
             const isGroup = remoteJid.endsWith('@g.us');
             const isDirect =
               remoteJid.endsWith('@s.whatsapp.net') || remoteJid.endsWith('@lid');
+            if (!isGroup && !isDirect) continue;
 
             const text = extractTextFromMessage(msg) ?? '[Media]';
+            const media = extractMediaFromMessage(msg);
 
             const tsRaw = Number(msg.messageTimestamp ?? 0);
             const msgTimeMs = tsRaw > 0 ? tsRaw * 1000 : Date.now();
@@ -418,6 +599,7 @@ export class BaileysProvider implements WhatsAppProvider {
                 undefined;
             }
 
+            const messageType = media ? media.messageType : 'text';
             const event = {
               senderId,
               externalMessageId: msg.key.id ?? '',
@@ -425,8 +607,14 @@ export class BaileysProvider implements WhatsAppProvider {
               phoneNumber: isGroup ? undefined : phoneNumber,
               chatName,
               participantName,
-              messageType: (text ? 'text' : 'unknown') as 'text' | 'unknown',
+              messageType,
               text,
+              mediaType: media?.messageType ?? undefined,
+              mediaUrl: media?.mediaUrl ?? undefined,
+              mimeType: media?.mimeType ?? undefined,
+              fileName: media?.fileName ?? undefined,
+              caption: media?.caption ?? undefined,
+              fileSize: media?.fileSize ?? undefined,
               receivedAt: new Date(msgTimeMs).toISOString(),
               raw: msg,
             };

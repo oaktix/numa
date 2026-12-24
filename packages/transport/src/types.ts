@@ -13,6 +13,17 @@ export interface OutboundMessageResult {
   timestamp: string;
 }
 
+export type MessageType =
+  | 'text'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'document'
+  | 'sticker'
+  | 'location'
+  | 'contact'
+  | 'unknown';
+
 export interface IncomingMessageEvent {
   senderId: string;
   externalMessageId: string;
@@ -20,8 +31,14 @@ export interface IncomingMessageEvent {
   phoneNumber?: string;
   chatName?: string;
   participantName?: string;
-  messageType: 'text' | 'unknown';
+  messageType: MessageType;
   text?: string;
+  mediaType?: MessageType;
+  mediaUrl?: string;
+  mimeType?: string;
+  fileName?: string;
+  caption?: string;
+  fileSize?: number;
   receivedAt: string;
   raw?: unknown;
 }
