@@ -6,13 +6,9 @@ import gsap from 'gsap';
 import {
   ArrowRight,
   KeyRound,
-  Layers,
-  Lock,
   MessageSquare,
-  ShieldCheck,
   Smartphone,
   Webhook,
-  Zap,
 } from 'lucide-react';
 import { PublicNav } from '@/components/PublicNav';
 import { PublicFooter } from '@/components/PublicFooter';
@@ -47,7 +43,7 @@ export default function LandingPage() {
         <div className="rc-container" style={{ position: 'relative', zIndex: 1 }}>
           <div style={{ maxWidth: 760, margin: '0 auto', textAlign: 'center' }}>
             <div className="hero-anim" style={{ marginBottom: 20 }}>
-              <ShimmerBadge text="Linked Devices Gateway • v1.0 Ready" />
+              <ShimmerBadge text="Ready to Use" />
             </div>
 
             <h1
@@ -61,7 +57,7 @@ export default function LandingPage() {
                 letterSpacing: '-0.02em',
               }}
             >
-              One WhatsApp gateway for every internal app.
+              Send and receive WhatsApp messages from your own number.
             </h1>
 
             <p
@@ -74,9 +70,9 @@ export default function LandingPage() {
                 color: 'var(--body)',
               }}
             >
-              Connect multiple WhatsApp numbers with isolated, encrypted Linked Devices sessions.
-              Send via a single REST API and receive signed webhooks—without rebuilding socket
-              infrastructure per product.
+              Connect your WhatsApp number once, then send and receive messages through a simple
+              API. Perfect for customer support, notifications, and chatbots — no complicated setup
+              needed.
             </p>
 
             <div
@@ -91,11 +87,11 @@ export default function LandingPage() {
             >
               <Link href="/overview">
                 <MagneticButton>
-                  Launch Console <ArrowRight size={15} />
+                  Get Started <ArrowRight size={15} />
                 </MagneticButton>
               </Link>
               <Link href="/docs" className="rc-btn-secondary">
-                Read API Docs
+                See How It Works
               </Link>
             </div>
           </div>
@@ -141,25 +137,25 @@ export default function LandingPage() {
                 {
                   icon: Smartphone,
                   tone: 'green' as const,
-                  title: 'Connect WhatsApp Sender',
-                  meta: 'Support Line NG • +234 801 234 5678',
-                  badge: 'connected',
+                  title: 'Connect Your WhatsApp Number',
+                  meta: 'Link your phone via QR code',
+                  badge: 'Connected',
                   keycap: '⏎',
                 },
                 {
                   icon: KeyRound,
                   tone: 'blue' as const,
-                  title: 'Issue Scoped API Key',
-                  meta: 'Billing Service • sender_id enforced',
-                  badge: 'SHA-256',
+                  title: 'Send Your First Message',
+                  meta: 'Simple API call, works instantly',
+                  badge: 'Easy',
                   keycap: '⌘ 2',
                 },
                 {
                   icon: Webhook,
                   tone: 'yellow' as const,
-                  title: 'Dispatch Signed Webhook',
-                  meta: 'message.received • HMAC-SHA256',
-                  badge: '200 OK',
+                  title: 'Receive Replies Automatically',
+                  meta: 'Get notified when customers reply',
+                  badge: 'Instant',
                   keycap: '⌘ 3',
                 },
               ].map((row, idx) => (
@@ -210,25 +206,25 @@ export default function LandingPage() {
             <div style={{ fontSize: 28, fontWeight: 600, color: 'var(--ink)' }}>
               <RollingNumber target={256} />-bit
             </div>
-            <div style={{ fontSize: 13, color: 'var(--mute)' }}>AES-GCM Session Encryption</div>
+            <div style={{ fontSize: 13, color: 'var(--mute)' }}>Secure Encryption</div>
           </div>
           <div>
             <div style={{ fontSize: 28, fontWeight: 600, color: 'var(--ink)' }}>
               ~<RollingNumber target={45} /> MB
             </div>
-            <div style={{ fontSize: 13, color: 'var(--mute)' }}>RAM per Active Baileys Session</div>
+            <div style={{ fontSize: 13, color: 'var(--mute)' }}>Memory Per Connection</div>
           </div>
           <div>
             <div style={{ fontSize: 28, fontWeight: 600, color: 'var(--ink)' }}>
-              <RollingNumber target={0} /> FS
+              <RollingNumber target={0} /> Extra
             </div>
-            <div style={{ fontSize: 13, color: 'var(--mute)' }}>Ephemeral Filesystem Dependency</div>
+            <div style={{ fontSize: 13, color: 'var(--mute)' }}>Servers to Manage</div>
           </div>
           <div>
             <div style={{ fontSize: 28, fontWeight: 600, color: 'var(--ink)' }}>
               <RollingNumber target={100} />%
             </div>
-            <div style={{ fontSize: 13, color: 'var(--mute)' }}>Explicit sender_id Routing</div>
+            <div style={{ fontSize: 13, color: 'var(--mute)' }}>Your Number, Your Messages</div>
           </div>
         </div>
       </section>
@@ -238,11 +234,10 @@ export default function LandingPage() {
         <div className="rc-container">
           <div style={{ maxWidth: 620, marginBottom: 40 }}>
             <h2 style={{ margin: '0 0 10px', fontSize: 'clamp(28px, 4vw, 44px)', fontWeight: 500, color: 'var(--ink)' }}>
-              Built for reliability, not fragile scripts.
+              Everything you need to get started.
             </h2>
             <p style={{ margin: 0, color: 'var(--mute)' }}>
-              Every layer is decoupled—stateless API on Vercel, durable PGMQ queues in Supabase, and
-              persistent Baileys sockets on Render.
+              Connect your WhatsApp number, send messages, and receive replies — all in one place.
             </p>
           </div>
 
@@ -254,46 +249,46 @@ export default function LandingPage() {
             }}
           >
             <SpotlightCard>
-              <ClayIcon icon={Layers} tone="blue" size="md" />
+              <ClayIcon icon={Smartphone} tone="blue" size="md" />
               <h3 style={{ margin: '16px 0 8px', fontSize: 18, fontWeight: 500, color: 'var(--ink)' }}>
-                Independent Multi-Sessions
+                Multiple WhatsApp Numbers
               </h3>
               <p style={{ margin: 0, fontSize: 14, color: 'var(--mute)' }}>
-                Connect unlimited WhatsApp numbers with isolated sockets, single-owner worker leases,
-                and zero cross-session crash blast radius.
+                Connect as many WhatsApp numbers as you need. Each one works independently so
+                messages never get mixed up.
               </p>
             </SpotlightCard>
 
             <SpotlightCard>
-              <ClayIcon icon={Lock} tone="green" size="md" />
+              <ClayIcon icon={KeyRound} tone="green" size="md" />
               <h3 style={{ margin: '16px 0 8px', fontSize: 18, fontWeight: 500, color: 'var(--ink)' }}>
-                Encrypted DB Auth Store
+                Secure Connections
               </h3>
               <p style={{ margin: 0, fontSize: 14, color: 'var(--mute)' }}>
-                Credentials and Signal Protocol keys are encrypted at the application layer and
-                restored automatically across worker restarts.
+                Your login details are encrypted and stored safely. They're restored automatically
+                if the system restarts.
               </p>
             </SpotlightCard>
 
             <SpotlightCard>
-              <ClayIcon icon={Zap} tone="yellow" size="md" />
+              <ClayIcon icon={Webhook} tone="yellow" size="md" />
               <h3 style={{ margin: '16px 0 8px', fontSize: 18, fontWeight: 500, color: 'var(--ink)' }}>
-                Durable PGMQ Queues
+                Reliable Message Delivery
               </h3>
               <p style={{ margin: 0, fontSize: 14, color: 'var(--mute)' }}>
-                Outbound messages and webhook deliveries are committed atomically inside PostgreSQL
-                with idempotency keys and exponential backoff.
+                Messages are queued and delivered even if there's a temporary connection issue.
+                Nothing gets lost.
               </p>
             </SpotlightCard>
 
             <SpotlightCard>
-              <ClayIcon icon={ShieldCheck} tone="red" size="md" />
+              <ClayIcon icon={MessageSquare} tone="red" size="md" />
               <h3 style={{ margin: '16px 0 8px', fontSize: 18, fontWeight: 500, color: 'var(--ink)' }}>
-                Scoped Keys &amp; HMAC Webhooks
+                Safe API Keys
               </h3>
               <p style={{ margin: 0, fontSize: 14, color: 'var(--mute)' }}>
-                SHA-256 hashed Bearer keys restricted to approved sender_ids, paired with
-                HMAC-SHA256 signed inbound and status webhooks.
+                API keys are scoped to specific numbers and every webhook is verified so only your
+                system receives your messages.
               </p>
             </SpotlightCard>
           </div>
@@ -305,11 +300,10 @@ export default function LandingPage() {
         <div className="rc-container">
           <div style={{ maxWidth: 640, marginBottom: 28 }}>
             <h2 style={{ margin: '0 0 10px', fontSize: 'clamp(26px, 4vw, 40px)', fontWeight: 500, color: 'var(--ink)' }}>
-              Interactive Cause &amp; Effect
+              See How It Works
             </h2>
             <p style={{ margin: 0, color: 'var(--mute)' }}>
-              Click any stage below to inspect how Numa transitions requests from your application to
-              WhatsApp and back.
+              Click any stage below to follow a message from your app to WhatsApp and back.
             </p>
           </div>
           <InteractiveGateway />
@@ -334,10 +328,10 @@ export default function LandingPage() {
               <ClayIcon icon={MessageSquare} tone="green" size="lg" />
               <div>
                 <h3 style={{ margin: '0 0 4px', fontSize: 20, fontWeight: 500, color: 'var(--ink)' }}>
-                  Start on free-tier infrastructure, scale to SaaS anytime.
+                  Start for free, grow at your own pace.
                 </h3>
                 <p style={{ margin: 0, fontSize: 14, color: 'var(--mute)' }}>
-                  Same PostgreSQL schema and REST contract from prototype to always-on production.
+                  Connect your first WhatsApp number in minutes. Upgrade whenever you need more.
                 </p>
               </div>
             </div>
