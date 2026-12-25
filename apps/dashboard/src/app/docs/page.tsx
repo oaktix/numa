@@ -239,6 +239,50 @@ bool VerifyNumaWebhook(string rawBody, string timestamp, string signature, strin
 }`,
 };
 
+const INBOUND_PAYLOAD = `{
+  "event": "message.received",
+  "event_id": "3f0c7c1e-5a52-4a0e-9d0b-112233445566",
+  "created_at": "2026-12-25T10:15:00.000Z",
+  "data": {
+    "message_id": "7a91c4e2-3d11-4f8a-9b22-112233445566",
+    "sender_id": "9f8c2a10-4b3e-4e1a-9a11-112233445566",
+    "from": "+2348012345678",
+    "phone_number": "+2348012345678",
+    "lid": "123456789012345@lid",
+    "chat_id": "123456789012345@lid",
+    "is_group": false,
+    "from_me": false,
+    "chat_name": "Ada",
+    "participant_name": null,
+    "message_type": "text",
+    "text": "Thanks, received!"
+  }
+}`;
+
+const REPLY_SNIPPET = `// Inside your webhook handler, after verifying the signature:
+const { data } = JSON.parse(rawBody);
+
+if (data.from) {
+  await saveCustomer({ phone: data.from }); // "+2348012345678"
+} else {
+  await saveCustomer({ whatsappId: data.lid }); // number not revealed by WhatsApp
+}
+
+// chat_id works for replies even when the number is unknown, and in groups.
+await fetch('https://your-numa.vercel.app/api/v1/messages', {
+  method: 'POST',
+  headers: {
+    Authorization: \`Bearer \${process.env.NUMA_API_KEY}\`,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    sender_id: data.sender_id,
+    to: data.chat_id,
+    type: 'text',
+    text: 'Got it!',
+  }),
+});`;
+
 const TOC = [
   { id: 'overview', label: 'Overview' },
   { id: 'quickstart', label: '4-Step Quickstart' },
@@ -248,6 +292,7 @@ const TOC = [
   { id: 'endpoints', label: 'All API Endpoints' },
   { id: 'statuses', label: 'Message Statuses' },
   { id: 'webhooks', label: 'Webhooks & Verification' },
+  { id: 'inbound-payload', label: 'Sender Phone Numbers' },
   { id: 'wordpress', label: 'WordPress Plugin' },
   { id: 'mcp', label: 'MCP Server (AI Agents)' },
   { id: 'success-codes', label: 'Success Codes' },
@@ -596,6 +641,54 @@ export default function DocsPage() {
                   <code>{WEBHOOK_SNIPPETS[whTab]}</code>
                 </pre>
               </div>
+            </section>
+
+            {/* Inbound payload */}
+            <section id="inbound-payload" style={{ marginBottom: 48 }}>
+              <h2 style={{ fontSize: 22, fontWeight: 500, color: 'var(--ink)', marginBottom: 8 }}>
+                Incoming Messages &amp; Sender Phone Numbers
+              </h2>
+              <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--mute)' }}>
+                In <code>message.received</code>, <code>data.from</code> is the phone number of the
+                person who wrote to you. WhatsApp can hide a number behind a privacy ID (LID); Numa
+                looks up the real number and sends the privacy ID separately in <code>data.lid</code>.
+              </p>
+              <div className="rc-card" style={{ padding: 0, overflow: 'hidden', marginBottom: 16 }}>
+                <pre style={{ margin: 0, padding: 20, overflowX: 'auto', fontSize: 13, color: 'var(--charcoal)' }}>
+                  <code>{INBOUND_PAYLOAD}</code>
+                </pre>
+              </div>
+              <div className="rc-card" style={{ padding: 0, overflow: 'hidden', marginBottom: 16 }}>
+                <div className="rc-table-wrap">
+                  <table className="rc-table">
+                    <thead>
+                      <tr>
+                        <th>Field</th>
+                        <th>Description</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr><td><code>from</code></td><td style={{ color: 'var(--mute)' }}>Phone number of the person who wrote, e.g. <code>+2348012345678</code>. In groups, this is the author, not the group. <code>null</code> if WhatsApp does not reveal it; never an ID.</td></tr>
+                      <tr><td><code>phone_number</code></td><td style={{ color: 'var(--mute)' }}>Same value as <code>from</code>.</td></tr>
+                      <tr><td><code>lid</code></td><td style={{ color: 'var(--mute)' }}>That person&apos;s WhatsApp privacy ID, or <code>null</code> if unknown.</td></tr>
+                      <tr><td><code>chat_id</code></td><td style={{ color: 'var(--mute)' }}>The chat or group. Always present; pass it as <code>to</code> to reply.</td></tr>
+                      <tr><td><code>is_group</code></td><td style={{ color: 'var(--mute)' }}><code>true</code> for group messages.</td></tr>
+                      <tr><td><code>sender_id</code></td><td style={{ color: 'var(--mute)' }}>Your own connected number&apos;s Numa ID. Your own phone number is never put in <code>from</code>.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div className="rc-card" style={{ padding: 0, overflow: 'hidden', marginBottom: 16 }}>
+                <pre style={{ margin: 0, padding: 20, overflowX: 'auto', fontSize: 13, color: 'var(--charcoal)' }}>
+                  <code>{REPLY_SNIPPET}</code>
+                </pre>
+              </div>
+              <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14, color: 'var(--mute)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <li>Always handle <code>from: null</code>. WhatsApp does not reveal every number, especially in groups.</li>
+                <li>Replying to groups? Use <code>chat_id</code>. <code>from</code> used to hold the group ID.</li>
+                <li>For <code>message.sent</code> events from your linked phone, <code>to</code> is the recipient.</li>
+                <li>A webhook only receives messages for numbers assigned to its app&apos;s active API key. Set these in Console → API Keys and Webhooks.</li>
+              </ul>
             </section>
 
             {/* WordPress Plugin */}

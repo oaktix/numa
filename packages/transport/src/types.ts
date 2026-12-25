@@ -17,8 +17,17 @@ export interface IncomingMessageEvent {
   senderId: string;
   externalMessageId: string;
   fromMe?: boolean;
+  /** Raw WhatsApp chat JID (`...@s.whatsapp.net`, `...@lid` or `...@g.us`). */
   from: string;
+  isGroup: boolean;
+  /**
+   * E.164 number of the other person: the contact in a direct chat, or the author of an inbound
+   * group message. Undefined when WhatsApp does not reveal it. Never the linked line's own number
+   * on inbound messages.
+   */
   phoneNumber?: string;
+  /** Privacy ID (`...@lid`) of the same person as `phoneNumber`, when known. */
+  lid?: string;
   chatName?: string;
   participantName?: string;
   messageType: MessageType;

@@ -44,6 +44,22 @@ function toWhatsAppJid(recipient: string): string {
   return `${digits}@s.whatsapp.net`;
 }
 
+/** Strips the device suffix: `123:4@lid` -> `123@lid`. */
+function normalizeJid(jid: string): string {
+  const [user, server] = jid.split('@');
+  return `${user.split(':')[0]}@${server ?? ''}`;
+}
+
+function phoneFromJid(jid: string | null | undefined): string | undefined {
+  if (!jid?.endsWith('@s.whatsapp.net')) return undefined;
+  const digits = jid.split('@')[0].split(':')[0];
+  return /^\d+$/.test(digits) ? `+${digits}` : undefined;
+}
+
+function lidFromJid(jid: string | null | undefined): string | undefined {
+  return jid?.endsWith('@lid') ? normalizeJid(jid) : undefined;
+}
+
 function unwrapMessageContent(
   m: WAMessage['message'] | null | undefined,
 ): WAMessage['message'] | undefined {
@@ -433,9 +449,10 @@ export class BaileysProvider implements WhatsAppProvider {
           if (c.id && name) this.contactNameCache.set(c.id, name);
           const lid = (c as { lid?: string }).lid;
           if (lid && name) this.contactNameCache.set(lid, name);
-          if (lid && c.id?.endsWith('@s.whatsapp.net')) {
-            this.lidToPhoneCache.set(lid, `+${c.id.split('@')[0].split(':')[0]}`);
-          }
+          const contactLid = lidFromJid(lid) ?? lidFromJid(c.id);
+          const contactPhone =
+            phoneFromJid(c.id) ?? phoneFromJid((c as { phoneNumber?: string }).phoneNumber);
+          if (contactLid && contactPhone) this.lidToPhoneCache.set(contactLid, contactPhone);
         }
       });
 
@@ -488,19 +505,8 @@ export class BaileysProvider implements WhatsAppProvider {
               continue;
             }
 
-            const altJid = (msg.key as { remoteJidAlt?: string }).remoteJidAlt;
-            const phoneJid = remoteJid.endsWith('@s.whatsapp.net')
-              ? remoteJid
-              : altJid?.endsWith('@s.whatsapp.net')
-                ? altJid
-                : undefined;
-            const phoneNumber = phoneJid
-              ? `+${phoneJid.split('@')[0].split(':')[0]}`
-              : this.lidToPhoneCache.get(remoteJid);
-
-            if (remoteJid.endsWith('@lid') && phoneNumber) {
-              this.lidToPhoneCache.set(remoteJid, phoneNumber);
-            }
+            const { phoneNumber, lid } = await this.resolveIdentity(sock, msg, isGroup);
+            const phoneJid = phoneNumber ? toWhatsAppJid(phoneNumber) : undefined;
 
             let chatName: string | undefined;
             let participantName: string | undefined;
@@ -574,7 +580,9 @@ export class BaileysProvider implements WhatsAppProvider {
               externalMessageId: msg.key.id ?? '',
               fromMe,
               from: remoteJid,
-              phoneNumber: isGroup ? undefined : phoneNumber,
+              isGroup,
+              phoneNumber,
+              lid,
               chatName,
               participantName,
               messageType,
@@ -597,6 +605,51 @@ export class BaileysProvider implements WhatsAppProvider {
     } catch (err) {
       this.emitConnectionError(senderId, err);
     }
+  }
+
+  /**
+   * Finds the phone number and privacy ID (LID) of the other person: the contact in a direct chat,
+   * or the author of an inbound group message.
+   */
+  private async resolveIdentity(
+    sock: WASocket,
+    msg: WAMessage,
+    isGroup: boolean,
+  ): Promise<{ phoneNumber?: string; lid?: string }> {
+    const fromMe = Boolean(msg.key.fromMe);
+    // The author of our own group message is the linked line, not another person.
+    if (isGroup && fromMe) return {};
+
+    const jid = isGroup ? msg.key.participant : msg.key.remoteJid;
+    const altJid = isGroup ? msg.key.participantAlt : msg.key.remoteJidAlt;
+    const ownPhone = phoneFromJid(sock.user?.id);
+    const ownLid = lidFromJid(sock.user?.lid);
+
+    // On messages sent from the linked phone, Baileys fills the alt JID from the *sender*, so it
+    // can be our own identity rather than the contact's. Never attribute that to the contact.
+    const notOwnPhone = (phone: string | undefined) => (phone === ownPhone ? undefined : phone);
+    const altLid = lidFromJid(altJid);
+    const usableAltLid = altLid === ownLid || (fromMe && !ownLid) ? undefined : altLid;
+
+    const lid = lidFromJid(jid) ?? usableAltLid;
+    const directPhone = phoneFromJid(jid);
+    let phoneNumber =
+      (fromMe ? directPhone : notOwnPhone(directPhone)) ?? notOwnPhone(phoneFromJid(altJid));
+
+    if (!phoneNumber && lid) {
+      phoneNumber = notOwnPhone(this.lidToPhoneCache.get(lid));
+    }
+    if (!phoneNumber && lid) {
+      try {
+        const mapped = await sock.signalRepository.lidMapping.getPNForLID(lid);
+        phoneNumber = notOwnPhone(phoneFromJid(mapped));
+      } catch (err) {
+        this.logger.warn({ err, msgId: msg.key.id }, 'LID to phone number lookup failed');
+      }
+    }
+
+    if (lid && phoneNumber) this.lidToPhoneCache.set(lid, phoneNumber);
+    return { phoneNumber, lid };
   }
 
   private emitConnectionError(senderId: string, err: unknown): void {

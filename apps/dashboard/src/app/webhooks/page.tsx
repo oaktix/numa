@@ -10,6 +10,7 @@ import { getAdminAccessToken } from '@/lib/supabase-browser';
 
 interface EndpointRow {
   id: string;
+  application_id: string;
   url: string;
   subscribed_events: string[];
   enabled: boolean;
@@ -27,6 +28,7 @@ interface DeliveryRow {
 interface AppRow {
   id: string;
   name: string;
+  has_sender_access: boolean;
 }
 
 function WebhooksContent() {
@@ -38,6 +40,7 @@ function WebhooksContent() {
   const [endpoints, setEndpoints] = useState<EndpointRow[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveryRow[]>([]);
   const [newUrl, setNewUrl] = useState('');
+  const [newAppId, setNewAppId] = useState('');
   const [signingSecret, setSigningSecret] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -86,13 +89,12 @@ function WebhooksContent() {
 
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !newUrl.trim()) return;
-    const appId = apps[0]?.id ?? 'a1b2c3d4-0000-4000-8000-000000000001';
+    if (!token || !newUrl.trim() || !newAppId) return;
     const res = await fetch('/api/admin/webhooks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
-        application_id: appId,
+        application_id: newAppId,
         url: newUrl.trim(),
         subscribed_events: ['message.received', 'message.delivered', 'message.failed'],
       }),
@@ -103,6 +105,21 @@ function WebhooksContent() {
       setNewUrl('');
       await refresh(token);
     }
+  }
+
+  async function moveEndpoint(id: string, applicationId: string) {
+    if (!token) return;
+    const res = await fetch('/api/admin/webhooks', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id, application_id: applicationId }),
+    });
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+      setError(errJson?.error ?? 'Failed to change the webhook app.');
+      return;
+    }
+    await refresh(token);
   }
 
   async function retryDelivery(deliveryId: string) {
@@ -176,11 +193,30 @@ function WebhooksContent() {
             required
             style={{ flex: '1 1 260px' }}
           />
-          <button type="submit" className="rc-btn-primary" disabled={!token}>
+          <select
+            className="rc-input"
+            aria-label="App that receives these events"
+            value={newAppId}
+            onChange={(e) => setNewAppId(e.target.value)}
+            required
+            style={{ flex: '0 1 220px' }}
+          >
+            <option value="">Choose an app</option>
+            {apps.map((app) => (
+              <option key={app.id} value={app.id}>
+                {app.name}{app.has_sender_access ? '' : ' (no numbers)'}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="rc-btn-primary" disabled={!token || !newAppId}>
             <Plus size={15} />
             Register Endpoint
           </button>
         </form>
+        <p style={{ margin: '10px 0 0', fontSize: 13, color: 'var(--mute)' }}>
+          A webhook only receives messages for numbers assigned to its app&apos;s active API key.
+          Create apps and assign numbers under API Keys.
+        </p>
         {signingSecret && (
           <div
             style={{
@@ -230,6 +266,7 @@ function WebhooksContent() {
                 <thead>
                   <tr>
                     <th>URL</th>
+                    <th>App</th>
                     <th>Events</th>
                     <th>Status</th>
                   </tr>
@@ -238,6 +275,27 @@ function WebhooksContent() {
                   {endpoints.map((ep) => (
                     <tr key={ep.id}>
                       <td style={{ color: 'var(--ink)' }}>{ep.url}</td>
+                      <td>
+                        <select
+                          className="rc-input"
+                          aria-label={`App for ${ep.url}`}
+                          value={ep.application_id}
+                          onChange={(e) => void moveEndpoint(ep.id, e.target.value)}
+                        >
+                          {apps.map((app) => (
+                            <option key={app.id} value={app.id}>
+                              {app.name}{app.has_sender_access ? '' : ' (no numbers)'}
+                            </option>
+                          ))}
+                        </select>
+                        {!apps.find((app) => app.id === ep.application_id)?.has_sender_access && (
+                          <div style={{ marginTop: 6 }}>
+                            <span className="rc-badge rc-badge-red">
+                              Not receiving messages: app has no numbers
+                            </span>
+                          </div>
+                        )}
+                      </td>
                       <td style={{ color: 'var(--mute)' }}>{ep.subscribed_events.join(', ')}</td>
                       <td>
                         <span className={`rc-badge ${ep.enabled ? 'rc-badge-green' : 'rc-badge-red'}`}>

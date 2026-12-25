@@ -163,6 +163,7 @@ export class EventListener {
             text: msg.text ?? null,
             chatName: msg.chatName ?? null,
             phoneNumber: msg.phoneNumber ?? null,
+            lid: msg.lid ?? null,
             participantName: msg.participantName ?? null,
             ...(mediaMeta ? { media: mediaMeta } : {}),
           },
@@ -182,15 +183,26 @@ export class EventListener {
       if (!inserted) return;
 
       const eventType = isFromMe ? 'message.sent' : 'message.received';
+      const phoneNumber = msg.phoneNumber ?? null;
+
+      // `from` is a phone number or null, never a privacy ID. On message.sent it has always held
+      // the recipient, so a group message sent from the phone keeps the group ID there.
+      const identity = {
+        from: isFromMe && msg.isGroup ? msg.from : phoneNumber,
+        ...(isFromMe ? { to: phoneNumber ?? msg.from } : {}),
+        phone_number: phoneNumber,
+        lid: msg.lid ?? null,
+        chat_id: msg.from,
+        is_group: msg.isGroup,
+      };
 
       await this.db.from('message_events').insert({
         message_id: inserted.id,
         event_type: eventType,
         event_payload: {
-          from: msg.from,
+          ...identity,
           from_me: isFromMe,
           chat_name: msg.chatName ?? null,
-          phone_number: msg.phoneNumber ?? null,
           external_message_id: msg.externalMessageId,
           ...(mediaMeta ? { media: mediaMeta } : {}),
         },
@@ -199,10 +211,9 @@ export class EventListener {
       await dispatchWebhookEvent(this.db, null, eventType, {
         message_id: inserted.id,
         sender_id: msg.senderId,
-        from: msg.from,
+        ...identity,
         from_me: isFromMe,
         chat_name: msg.chatName ?? null,
-        phone_number: msg.phoneNumber ?? null,
         participant_name: msg.participantName ?? null,
         message_type: msg.messageType,
         text: msg.text ?? null,

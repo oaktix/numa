@@ -76,9 +76,11 @@ text: "Thanks, received!"`,
     ],
     effectPayload: `{
   "event": "message.received",
-  "sender_id": "9f8c2a10-...",
-  "from": "+2348012345678",
-  "text": "Thanks, received!"
+  "data": {
+    "sender_id": "9f8c2a10-...",
+    "from": "+2348012345678",
+    "text": "Thanks, received!"
+  }
 }`,
   },
   {

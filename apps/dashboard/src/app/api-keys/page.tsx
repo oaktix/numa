@@ -16,7 +16,46 @@ interface ApiKeyRow {
   revoked_at: string | null;
 }
 
+interface SenderRow {
+  id: string;
+  name: string;
+  phone_number: string | null;
+}
+
+function SenderPicker({
+  senders,
+  selected,
+  onChange,
+}: {
+  senders: SenderRow[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  if (senders.length === 0) {
+    return <span style={{ fontSize: 13, color: 'var(--mute)' }}>No numbers connected yet</span>;
+  }
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px' }}>
+      {senders.map((s) => (
+        <label key={s.id} style={{ display: 'flex', gap: 6, fontSize: 13, color: 'var(--body)' }}>
+          <input
+            type="checkbox"
+            checked={selected.includes(s.id)}
+            onChange={(e) =>
+              onChange(e.target.checked ? [...selected, s.id] : selected.filter((id) => id !== s.id))
+            }
+          />
+          {s.name}{s.phone_number ? ` (${s.phone_number})` : ''}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 export default function ApiKeysPage() {
+  const [senders, setSenders] = useState<SenderRow[]>([]);
+  const [appNames, setAppNames] = useState<Record<string, string>>({});
+  const [newSenderIds, setNewSenderIds] = useState<string[]>([]);
   const [keys, setKeys] = useState<ApiKeyRow[]>([]);
   const [appName, setAppName] = useState('');
   const [rawKey, setRawKey] = useState<string | null>(null);
@@ -36,8 +75,14 @@ export default function ApiKeysPage() {
         setError(errJson?.error ?? `Failed to load API keys (HTTP ${res.status}).`);
         return;
       }
-      const json = (await res.json()) as { apiKeys: ApiKeyRow[] };
+      const json = (await res.json()) as {
+        apiKeys: ApiKeyRow[];
+        applications?: Array<{ id: string; name: string }>;
+        senders?: SenderRow[];
+      };
       setKeys(json.apiKeys);
+      setAppNames(Object.fromEntries((json.applications ?? []).map((a) => [a.id, a.name])));
+      setSenders(json.senders ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load API keys.');
     } finally {
@@ -65,11 +110,32 @@ export default function ApiKeysPage() {
     const res = await fetch('/api/admin/api-keys', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ application_name: appName.trim(), sender_ids: [] }),
+      body: JSON.stringify({ application_name: appName.trim(), sender_ids: newSenderIds }),
     });
     const json = (await res.json()) as { rawKey?: string };
     setRawKey(json.rawKey ?? null);
     setAppName('');
+    setNewSenderIds([]);
+    await refresh(token);
+  }
+
+  async function handleSendersChange(id: string, senderIds: string[]) {
+    if (!token) return;
+    // Update locally first so a second quick click builds on this selection, not the old one.
+    setKeys((prev) =>
+      prev.map((k) => (k.id === id ? { ...k, permissions: { sender_ids: senderIds } } : k)),
+    );
+    const res = await fetch('/api/admin/api-keys', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ id, sender_ids: senderIds }),
+    });
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+      await refresh(token);
+      setError(errJson?.error ?? 'Failed to update numbers for this key.');
+      return;
+    }
     await refresh(token);
   }
 
@@ -106,6 +172,12 @@ export default function ApiKeysPage() {
             <Plus size={15} />
             Generate API Key
           </button>
+          <div style={{ flex: '1 1 100%' }}>
+            <div style={{ marginBottom: 6, fontSize: 13, color: 'var(--mute)' }}>
+              Numbers this app can send from and receive webhooks for:
+            </div>
+            <SenderPicker senders={senders} selected={newSenderIds} onChange={setNewSenderIds} />
+          </div>
         </form>
         {rawKey && (
           <div
@@ -147,7 +219,9 @@ export default function ApiKeysPage() {
             <table className="rc-table">
               <thead>
                 <tr>
+                  <th>App</th>
                   <th>Prefix</th>
+                  <th>Numbers</th>
                   <th>Status</th>
                   <th>Last Used</th>
                   <th>Action</th>
@@ -156,7 +230,19 @@ export default function ApiKeysPage() {
               <tbody>
                 {keys.map((k) => (
                   <tr key={k.id}>
+                    <td style={{ color: 'var(--ink)' }}>{appNames[k.application_id] ?? 'Unknown'}</td>
                     <td><code style={{ color: 'var(--ink)' }}>{k.key_prefix}...</code></td>
+                    <td>
+                      {k.revoked_at ? (
+                        '—'
+                      ) : (
+                        <SenderPicker
+                          senders={senders}
+                          selected={k.permissions?.sender_ids ?? []}
+                          onChange={(ids) => void handleSendersChange(k.id, ids)}
+                        />
+                      )}
+                    </td>
                     <td>
                       <span className={`rc-badge ${k.revoked_at ? 'rc-badge-red' : 'rc-badge-green'}`}>
                         {k.revoked_at ? 'revoked' : 'active'}

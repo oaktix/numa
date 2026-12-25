@@ -150,7 +150,49 @@ See the interactive **Java** and **C#** tabs directly on `/docs` (`http://localh
 
 ---
 
-## 6. Success Codes & Example Responses
+## 6. Incoming Messages & Sender Phone Numbers
+
+In `message.received`, `data.from` is the phone number of the person who wrote to you. WhatsApp can hide a number behind a privacy ID (LID); Numa looks up the real number and sends the privacy ID separately in `data.lid`.
+
+```json
+{
+  "event": "message.received",
+  "event_id": "3f0c7c1e-5a52-4a0e-9d0b-112233445566",
+  "created_at": "2026-12-25T10:15:00.000Z",
+  "data": {
+    "message_id": "7a91c4e2-3d11-4f8a-9b22-112233445566",
+    "sender_id": "9f8c2a10-4b3e-4e1a-9a11-112233445566",
+    "from": "+2348012345678",
+    "phone_number": "+2348012345678",
+    "lid": "123456789012345@lid",
+    "chat_id": "123456789012345@lid",
+    "is_group": false,
+    "from_me": false,
+    "chat_name": "Ada",
+    "participant_name": null,
+    "message_type": "text",
+    "text": "Thanks, received!"
+  }
+}
+```
+
+| Field | Description |
+| :--- | :--- |
+| `from` | Phone number of the person who wrote. In groups, this is the author, not the group. `null` if WhatsApp does not reveal it; never an ID |
+| `phone_number` | Same value as `from` |
+| `lid` | That person's WhatsApp privacy ID, or `null` if unknown |
+| `chat_id` | The chat or group. Always present; pass it as `to` in `POST /api/v1/messages` to reply |
+| `is_group` | `true` for group messages |
+| `sender_id` | Your own connected number's Numa ID. Your own phone number is never put in `from` |
+
+- **Always handle `from: null`.** WhatsApp does not reveal every number, especially in groups.
+- **Replying to groups:** use `chat_id`. `from` used to hold the group ID.
+- **`message.sent` from your linked phone:** `to` is the recipient.
+- **Who receives a webhook:** only apps with an active API key assigned to that number. Assign numbers in Console → API Keys and choose the webhook's app in Console → Webhooks.
+
+---
+
+## 7. Success Codes & Example Responses
 
 | HTTP Status | Endpoint | Meaning |
 | :--- | :--- | :--- |
